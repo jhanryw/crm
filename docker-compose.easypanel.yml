@@ -1,0 +1,113 @@
+# Qarvon CRM — referência para o EasyPanel. Constrói app, worker e scheduler DESTE
+# repositório. O Supabase é uma instância separada. Sem portas publicadas: o
+# proxy do EasyPanel aponta o domínio para app:3000.
+# Variáveis: deploy/easypanel/.env.example. No EasyPanel, cole o conteúdo preenchido
+# no ambiente do serviço Compose e marque "Create .env file". Nunca versionar o .env.
+#
+# Supabase: fica FORA deste compose. Se o SUPABASE_DB_URL usar o nome interno do
+# banco, app e worker precisam entrar na rede do Supabase — descomente os blocos
+# "rede do Supabase" abaixo e informe SUPABASE_DOCKER_NETWORK.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    mem_limit: ${APP_MEM_LIMIT:-768m}
+    build: { context: ., dockerfile: Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SUPABASE_DB_ADMIN_URL: ""
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      srh: { condition: service_started }
+      waha: { condition: service_started }
+    # rede do Supabase:
+    # networks: [default, supabase]
+    logging: *logging
+
+  worker:
+    mem_limit: ${WORKER_MEM_LIMIT:-512m}
+    build: { context: ., dockerfile: Dockerfile.worker }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SUPABASE_DB_ADMIN_URL: ""
+    stop_grace_period: 40s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # rede do Supabase:
+    # networks: [default, supabase]
+    logging: *logging
+
+  scheduler:
+    mem_limit: ${SCHEDULER_MEM_LIMIT:-128m}
+    build: { context: ., dockerfile: Dockerfile.scheduler }
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      INTERNAL_SECRET: ${INTERNAL_SECRET}
+      SCHEDULER_APP_ORIGIN: ${SCHEDULER_APP_ORIGIN:-http://app:3000}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [SETGID]
+    depends_on:
+      app: { condition: service_healthy }
+    logging: *logging
+
+  waha:
+    mem_limit: ${WAHA_MEM_LIMIT:-1280m}
+    image: devlikeapro/waha:latest-2026.11.1   # ARM64: noweb-arm-2026.11.1
+    restart: unless-stopped
+    environment:
+      WAHA_API_KEY: "sha512:${WAHA_API_KEY_SHA512}"
+      WHATSAPP_HOOK_URL: http://app:3000/api/v1/webhooks/waha
+      WHATSAPP_HOOK_EVENTS: "message.any,message.ack,message.edited,message.revoked,message.reaction,session.status,state.change,call.received"
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_SECRET}
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WAHA_NOWEB_WA_VERSION: auto-web
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "3600"
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - waha-data:/app/.sessions
+      - waha-media:/app/.media
+    logging: *logging
+
+  redis:
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging: *logging
+
+  srh:
+    mem_limit: ${SRH_MEM_LIMIT:-256m}
+    image: hiett/serverless-redis-http@sha256:5b0bb9239fce53abf87b2018a7a0deb9ec7bd900c5360738fe5fbeeb426f9150
+    restart: unless-stopped
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: ${SRH_TOKEN}
+      SRH_CONNECTION_STRING: "redis://redis:6379"
+    depends_on:
+      redis: { condition: service_healthy }
+    logging: *logging
+
+# rede do Supabase:
+# networks:
+#   supabase:
+#     external: true
+#     name: ${SUPABASE_DOCKER_NETWORK}
+
+volumes:
+  waha-data:
+  waha-media:

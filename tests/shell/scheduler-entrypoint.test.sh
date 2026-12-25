@@ -151,6 +151,16 @@ check "a mensagem nomeia a rota que falhou" \
 check "a mensagem diz o que o operador deve conferir" \
   grep -q 'INTERNAL_SECRET' "$TMP/falha.err"
 
+echo "scheduler: endereço do app configurável"
+check "sem a variável, usa http://app:3000" grep -q '"http://app:3000/api/v1/cron/' "$TMP/crontab"
+export SCHEDULER_APP_ORIGIN='http://projeto_app:3000/'
+RC="$(rodar 'segredo-simples')"
+check "aceita outro nome interno e tira a barra final" grep -q '"http://projeto_app:3000/api/v1/cron/' "$TMP/crontab"
+export SCHEDULER_APP_ORIGIN='http://app:3000" ; whoami ; "'
+RC="$(rodar 'segredo-simples')"
+check "recusa endereço com metacaractere de shell" test "$RC" -eq 1
+unset SCHEDULER_APP_ORIGIN
+
 if [ "$fail" -eq 0 ]; then
   echo "OK — todas as provas passaram."
 else

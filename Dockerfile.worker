@@ -40,9 +40,11 @@ COPY . .
 # número mudou. Aqui ela só invalida o que não custa nada.
 ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION
+ENV APP_NAME="Qarvon CRM"
 
 # Healthz do worker (bind 0.0.0.0 dentro do container).
 EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD wget --quiet --tries=1 --spider http://127.0.0.1:8787/healthz || exit 1
 
 # O PID 1 é o NODE, não o pnpm (#2823). `pnpm exec` (execa 5) põe DUAS camadas
 # de processo entre o supervisor e o worker, e o execa tem forceKillAfterTimeout

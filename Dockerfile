@@ -26,11 +26,11 @@ ARG NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key
 ARG NEXT_PUBLIC_APP_URL=https://placeholder.invalid
 ARG NEXT_PUBLIC_ADMIN_URL=https://placeholder.invalid
-# Teto de heap do build. O PADRÃO (4096) é o de quem builda na VPS pelo override
+# Teto de heap do build. O padrão (6144 nesta cópia; 4096 estoura no type check) é o de quem builda na VPS pelo override
 # docker-compose.build.yml (docs/runbooks/deploy.md §4) e não muda. O CI passa
 # 6144 por build-arg (publish-image.yml): em 17/11 o type check do `next build`
 # passou de 4 GB e o imagens-ok caiu por "heap out of memory" (#4390, #4832).
-ARG NODE_HEAP_MB=4096
+ARG NODE_HEAP_MB=6144
 # O build do Next é faminto: o heap default do Node (~2GB) estoura. NODE_OPTIONS
 # eleva pra 4GB. Isso é custo de QUEM BUILDA — o CI —, não de quem instala: o
 # caminho normal do self-hoster é `docker compose pull`, e o install.sh não
@@ -42,6 +42,7 @@ ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_ADMIN_URL=$NEXT_PUBLIC_ADMIN_URL \
     NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    APP_NAME="Qarvon CRM" \
     NODE_OPTIONS=--max-old-space-size=${NODE_HEAP_MB}
 
 # Turbopack (`pnpm build`): ~4min vs ~34min do webpack num VPS. O bloco `webpack:`
@@ -134,6 +135,10 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     NEXT_TELEMETRY_DISABLED=1 \
     KEEP_ALIVE_TIMEOUT=125000
+# Padrões da instalação Qarvon. O ambiente do serviço sobrescreve; a marca e o
+# modo de cadastro gravados pelo painel (banco) valem acima dos dois.
+ENV APP_NAME="Qarvon CRM" \
+    SIGNUP_MODE=so_convite
 # ffmpeg: a derivação de vídeo (Onda 3.1) roda no processo do app — o cron
 # event-log-drain executa o media_derive handler, que chama `ffmpeg` via spawn
 # pra extrair áudio+frames. Sem o binário, todo vídeo recebido falha a derivação.
@@ -154,7 +159,9 @@ ENV APP_VERSION=$APP_VERSION
 # servidos de snapshots diferentes e montar a imagem de dois builds (#4967).
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
+COPY --from=build /app/LICENSE ./LICENSE
 USER nextjs
 EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=15 CMD ["node", "-e", "require('net').connect(3000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
 # server.js é o entrypoint gerado pelo output standalone.
 CMD ["node", "server.js"]

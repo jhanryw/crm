@@ -18,12 +18,12 @@ if [ -z "${INTERNAL_SECRET:-}" ]; then
   exit 1
 fi
 
-# Constante, não configuração: `app` é o nome do serviço na rede interna do
-# compose, e o scheduler não fala com mais nada. A primeira versão disto lia um
-# `SCHEDULER_APP_ORIGIN` que o compose nunca repassava e nenhum template
-# documentava — controle decorativo, que é pior que controle nenhum: quem o
-# encontrasse no código o definiria no `.env` e não veria efeito.
-APP_ORIGIN="http://app:3000"
+# Endereço do app na rede interna. Padrão: o nome do serviço no compose. Em
+# serviços separados (EasyPanel) informe SCHEDULER_APP_ORIGIN. O valor vai para
+# uma linha que o crond executa por `sh -c`, por isso o formato é conferido.
+APP_ORIGIN="${SCHEDULER_APP_ORIGIN:-http://app:3000}"; APP_ORIGIN="${APP_ORIGIN%/}"
+printf '%s' "$APP_ORIGIN" | grep -Eqx 'https?://[A-Za-z0-9._-]+(:[0-9]+)?' ||
+  { echo "scheduler: SCHEDULER_APP_ORIGIN inválido (use http://host:porta)." >&2; exit 1; }
 
 # minuto|timeout|caminho — uma linha por cron. O caminho vai COMPLETO de
 # propósito: o literal `api/v1/cron/<rota>` é o contrato que

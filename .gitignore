@@ -18,6 +18,7 @@ build/
 # Env — ignora todo .env*, exceto os templates de exemplo
 .env*
 !.env.example
+!.env.minimal.example
 !.env.hostgator.example
 !.env.voip.example
 
