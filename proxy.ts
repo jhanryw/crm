@@ -33,6 +33,7 @@ export async function proxy(request: NextRequest) {
   // O caminho atual, para os Server Components (o `next` do desafio de MFA em
   // `exigirProvaDeMfa`). Mesma regra: antes do `next`, e sempre gravado.
   request.headers.set("x-pathname", request.nextUrl.pathname);
+  request.headers.set("x-method", request.method);
   // O id da requisição (#3971): o que veio do navegador, se for um UUID, ou um
   // novo. Mesma regra: antes do `next`, para chegar a quem lê `x-request-id`
   // (Server Actions, `requestIdOf(req)`) e daí ao audit log.

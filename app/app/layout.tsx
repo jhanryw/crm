@@ -1,3 +1,4 @@
+import { areasBloqueadas } from "@/lib/areas/servidor";
 import { InterfaceRefresh } from "@/hooks/auth/InterfaceRefresh";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
@@ -272,7 +273,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       cliente_pela_venda: clientePelaVendaLigado(orgRow?.settings),
       modulos_ligados: modulos,
       // Mesma linha de `settings` já lida acima — nenhuma consulta a mais.
-      capacidades_ligadas: capacidadesLigadas(orgRow?.settings, modulos, telefonia, redeSocial),
+      capacidades_ligadas: [
+        ...capacidadesLigadas(orgRow?.settings, modulos, telefonia, redeSocial),
+        // Áreas desligadas pelo superadministrador viajam junto: ver `permitidos()`.
+        ...([...(await areasBloqueadas(admin, activeOrg.orgId))].map((a) => `sem_area:${a}`) as never[]),
+      ],
       // Só slug e título descem ao navegador; o endereço do serviço fica no servidor.
       modulos_conectados: conectados.map((m) => ({ slug: m.slug, titulo: m.titulo })),
     };
@@ -393,6 +398,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         activeOrg?.interface_settings,
         user.is_platform_admin && !user.support,
         activeOrg?.role ?? null,
+        activeOrg?.capacidades_ligadas,
       ),
     );
   }

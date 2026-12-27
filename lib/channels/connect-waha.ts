@@ -49,7 +49,7 @@ export async function connectWahaChannel(authDb: SupabaseClient, serviceDb: Supa
     // reserva. Sobe CRU: a rota traduz para 409 com o número, e embrulhar aqui
     // apagaria a mensagem que o carrega.
     if (lerLimiteEstourado(error)) throw error;
-    const code = ["idempotency_conflict", "connection_in_progress", "connection_mfa_required", "connection_forbidden"].find((c) => error.message.includes(c));
+    const code = ["conexao_bloqueada_pela_plataforma", "idempotency_conflict", "connection_in_progress", "connection_mfa_required", "connection_forbidden"].find((c) => error.message.includes(c));
     throw new ChannelConnectionError(code ?? "connection_reservation_failed", error.code === "42501" ? 403 : code ? 409 : 500);
   }
   const receipt = receiptSchema.parse(data);

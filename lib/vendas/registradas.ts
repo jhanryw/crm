@@ -31,7 +31,49 @@ export interface VendaRegistrada {
   observacao: string | null;
   created_by: string | null;
   created_at: string;
+  status: StatusDaVenda;
+  vendedor_user_id: string | null;
+  origem: string | null;
+  campanha: string | null;
+  produto: string | null;
+  recorrencia: Recorrencia | null;
+  cancelada_em: string | null;
+  motivo_cancelamento: string | null;
 }
+
+export const STATUS_DA_VENDA = ["pendente", "confirmada", "cancelada"] as const;
+export type StatusDaVenda = (typeof STATUS_DA_VENDA)[number];
+export const RECORRENCIAS = ["mensal", "trimestral", "semestral", "anual"] as const;
+export type Recorrencia = (typeof RECORRENCIAS)[number];
+
+const textoOpcional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, { message: "Texto longo demais." })
+    .optional()
+    .transform((o) => (o ? o : undefined));
+
+/** Os campos comerciais, iguais no registro e na edição. */
+const camposComerciais = {
+  vendedor_user_id: z.uuid({ message: "Vendedor inválido." }).optional(),
+  origem: textoOpcional(120),
+  campanha: textoOpcional(200),
+  produto: textoOpcional(200),
+  recorrencia: z.enum(RECORRENCIAS).nullable().optional(),
+};
+
+export const editarVendaSchema = z
+  .object({
+    ...camposComerciais,
+    status: z.enum(STATUS_DA_VENDA).optional(),
+    valor_cents: z.number().int().positive().max(VALOR_MAXIMO_CENTS).optional(),
+    data: z.iso.date().optional(),
+    observacao: textoOpcional(TAMANHO_MAXIMO_DA_OBSERVACAO),
+    motivo_cancelamento: textoOpcional(500),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nada para alterar." });
 
 /** A data de hoje + 1, em AAAA-MM-DD: venda com data no futuro além disso é engano. */
 function amanha(agora: Date): string {
@@ -41,6 +83,8 @@ function amanha(agora: Date): string {
 export function criarVendaSchema(agora: Date = new Date()) {
   return z
     .object({
+      ...camposComerciais,
+      status: z.enum(["pendente", "confirmada"]).default("confirmada"),
       lead_id: z.uuid({ message: "Negócio inválido." }).optional(),
       contact_id: z.uuid({ message: "Contato inválido." }).optional(),
       valor_cents: z
@@ -72,7 +116,7 @@ export function criarVendaSchema(agora: Date = new Date()) {
 
 export type CriarVenda = z.infer<ReturnType<typeof criarVendaSchema>>;
 
-/** Quem pode apagar uma venda: quem a registrou, ou gestor para cima. */
-export function podeApagarVenda(venda: { created_by: string | null }, usuarioId: string, ehGestor: boolean): boolean {
+/** Quem pode editar ou cancelar uma venda: quem a registrou, ou gestor para cima. */
+export function podeAlterarVenda(venda: { created_by: string | null }, usuarioId: string, ehGestor: boolean): boolean {
   return ehGestor || (venda.created_by !== null && venda.created_by === usuarioId);
 }

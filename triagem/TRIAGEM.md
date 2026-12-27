@@ -28,7 +28,7 @@ MAIN=$(git rev-parse origin/main)
 Daqui em diante, **todo** config de gate se lê por `git show origin/main:<path>`. Nunca do disco.
 
 Motivo, medido: o checkout de trabalho deste repositório já esteve numa branch que **não tinha**
-`scripts/lint-channels.ts`, não tinha `.github/workflows/e2e.yml` e ainda usava Node 20 no
+`scripts/lint-channels.ts`, não tinha `.github/workflows-arquivados/e2e.yml` e ainda usava Node 20 no
 `perf.yml`. Uma triagem lendo o disco rodaria 4 gates onde a `main` exige 6, e declararia verde um PR
 que o CI reprova.
 
@@ -121,7 +121,7 @@ Nesta ordem:
 A acolhida **não contém juízo técnico**. É isso, e só isso, que a torna segura de ser automática:
 ela não pode estar errada sobre o mérito porque não fala do mérito. Ela diz três coisas — o CI está
 sendo liberado, onde olhar o que trava o merge, e quando vem o veredito. O texto vive em
-`references/resposta-ao-contribuidor.md`, espelhado em `.github/workflows/acolhida.yml`.
+`references/resposta-ao-contribuidor.md`, espelhado em `.github/workflows-arquivados/acolhida.yml`.
 
 Todo comentário desta triagem abre com a âncora invisível `<!-- triagem-de-pr:v1:pass=N -->`. Leia as
 âncoras existentes antes de escrever: **acolhida nunca é postada duas vezes.**
@@ -276,7 +276,7 @@ e mantê-los no resultado esconde as colisões que importam atrás de ruído.
 
 O que a matriz devolve costuma ser **um punhado de pares e um arquivo-hub**. Medido na mesma data:
 dos 21 PRs, 15 eram totalmente independentes; as 7 colisões se concentravam em `lib/i18n/dicionario.ts`
-(4 PRs) e um par em `.github/workflows/release.yml`.
+(4 PRs) e um par em `.github/workflows-arquivados/release.yml`.
 
 A consequência é a ordem de trabalho, e ela é o oposto do intuitivo:
 

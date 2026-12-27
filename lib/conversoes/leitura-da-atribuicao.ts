@@ -22,6 +22,7 @@ import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { contatoRestringido } from "@/lib/cadencias/guarda-do-contato";
+import { recusouMarketing } from "@/lib/campanhas/elegibilidade";
 import { logger } from "@/lib/logger";
 import { RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO } from "@/lib/retencao/politica";
 import type { DadosDoContato } from "./identificadores-do-envio";
@@ -83,7 +84,15 @@ export type LeituraDeAtribuicao =
         | "sem_atribuicao"
         | "plataforma_desconhecida"
         | "origem_google_do_negocio_ausente";
+    }
+  | {
+      temAtribuicao: false;
+      /** Havia o que reportar, mas o titular recusou marketing: nada sai. */
+      motivo: typeof MOTIVO_RECUSOU_MARKETING;
+      plataforma: PlataformaDeAnuncio;
     };
+
+export const MOTIVO_RECUSOU_MARKETING = "contato_recusou_marketing";
 
 /** Purchase conserva o contrato Meta, mas não atribui uma recompra Google ao primeiro toque do contato. */
 export async function lerAtribuicaoDaVenda(
@@ -195,6 +204,16 @@ export async function lerAtribuicao(
   const fbc = fbcGravado ?? fbcRemontado;
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
   const restringido = contatoRestringido(linha);
+  // Recusa REGISTRADA de marketing não envia nada, nem o clique. A conferência
+  // fica na saída, e não no topo, para o lead orgânico não virar linha no Histórico.
+  const liberar = (atribuicao: AtribuicaoParaEnvio): LeituraDeAtribuicao =>
+    recusouMarketing(linha.consent)
+      ? {
+          temAtribuicao: false,
+          motivo: MOTIVO_RECUSOU_MARKETING,
+          plataforma: atribuicao.plataforma,
+        }
+      : { temAtribuicao: true, atribuicao };
 
   // Origem Google sem clique (#6272): navegador apagou `gclid`/`gbraid`/`wbraid`,
   // mas o sufixo da campanha ainda diz que o lead veio do Google. Só sinais
@@ -306,9 +325,7 @@ export async function lerAtribuicao(
     const identidadeDoClique = restringido
       ? undefined
       : await lerIdentidadeDoClique(admin, organizationId, contactId);
-    return {
-      temAtribuicao: true,
-      atribuicao: {
+    return liberar({
         plataforma: "meta_ads",
         cliqueDeOrigem: "",
         telefone,
@@ -316,8 +333,7 @@ export async function lerAtribuicao(
         ...(fbcDoEnvio || fbpDoEnvio
           ? { identidadeDoNavegador: { fbc: fbcDoEnvio, fbp: fbpDoEnvio } }
           : {}),
-      },
-    };
+    });
   }
 
   // Sem clique, só uma origem Google explícita pelo sufixo é reportável — e o
@@ -328,16 +344,13 @@ export async function lerAtribuicao(
   // identidade que o liga ao anúncio. Ele cai no `sem_atribuicao` de antes.
   if (origemGoogleSemClique && !restringido) {
     const conta = idDaContaGoogle.safeParse(origemGoogleSemClique.google_customer_id).data;
-    return {
-      temAtribuicao: true,
-      atribuicao: {
+    return liberar({
         plataforma: "google_ads",
         ...(conta ? { contaGoogleDoClique: conta } : {}),
         cliqueDeOrigem: "",
         telefone,
         dadosDoContato: montarDadosDoContato(),
-      },
-    };
+    });
   }
 
   // Sem o clique não há atribuição utilizável: é ele que liga a venda ao anúncio.
@@ -364,9 +377,7 @@ export async function lerAtribuicao(
     return { temAtribuicao: false, motivo: "sem_atribuicao" };
   const conta = ids ? idDaContaGoogle.safeParse(meta.google_customer_id).data : undefined;
 
-  return {
-    temAtribuicao: true,
-    atribuicao: {
+  return liberar({
       plataforma: meta.ad_platform,
       ...(ids ? { identificadoresGoogle: ids } : {}),
       ...(conta ? { contaGoogleDoClique: conta } : {}),
@@ -376,8 +387,7 @@ export async function lerAtribuicao(
       // hash. Normalizar depois do hash seria tarde — o hash já estaria errado.
       telefone,
       dadosDoContato: montarDadosDoContato(),
-    },
-  };
+  });
 }
 
 /** Com uma única conta, o destino pode ser a gerente e o clique vir da conta filha. */

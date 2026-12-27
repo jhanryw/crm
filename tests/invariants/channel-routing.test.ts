@@ -19,7 +19,11 @@ async function asUser(user: string, text: string, args: unknown[] = [], aal = "a
 const policy = (users: string[], reset = false) => asUser(manager, "select fn_set_channel_routing($1,$2,$3,$4) result", [org, channel, users, reset]);
 const claim = (conversation = conv, user = ana, expectedChannel = channel) => query("select fn_channel_routing_claim($1,$2,$3,$4,'{}') result", [org, conversation, expectedChannel, user]).then(r => r.rows[0].result);
 
-beforeAll(() => seedGov());
+beforeAll(async () => {
+  seedGov();
+  // Qarvon (migration 9901): o padrão é 1 número por empresa; aqui se reservam vários.
+  await query("update organizations set limite_conexoes_whatsapp=100 where id=$1", [org]);
+});
 afterAll(() => pool.end());
 beforeEach(async () => {
   await query("update user_organizations set revoked_at=null,role='agent' where organization_id=$1 and user_id=any($2)", [org, [ana, bruno]]);

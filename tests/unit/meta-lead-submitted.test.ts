@@ -49,6 +49,7 @@ function admin(
     ativacoes?: Array<string | null>;
     erroNaLeitura?: number;
     cliqueJaRegistrado?: boolean;
+    consent?: unknown;
   } = {},
 ) {
   const rpc = vi.fn(async (name: string): Promise<{ data: unknown; error: null }> => {
@@ -100,7 +101,7 @@ function admin(
                         source_metadata: sourceMetadata,
                       }
                     : table === "contacts"
-                      ? { phone_number: "+5511988887777" }
+                      ? { phone_number: "+5511988887777", consent: options.consent }
                       : table === "messages"
                         ? {
                             direction: "inbound",
@@ -154,6 +155,21 @@ describe("LeadSubmitted do nascimento causal", () => {
     expect(db.filters).toContainEqual(["meta_ctwa_click_dispatches", "ctwa_clid", proof.ctwa_clid]);
     expect(db.rpc).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("contato que recusou marketing: assenta o motivo sem POST", async () => {
+    const { rpc } = admin(
+      { meta_capi_lead_birth_v1: proof },
+      { consent: { marketing: { granted: false } } },
+    );
+    const rede = vi.spyOn(globalThis, "fetch");
+    const r = await conversaoDeNascimentoMetaHandler.handle(row());
+    expect(r).toMatchObject({ status: "skipped", detail: "contato_recusou_marketing" });
+    expect(rede).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith(
+      "fn_settle_meta_lead_submitted",
+      expect.objectContaining({ p_status: "skipped", p_reason: "contato_recusou_marketing" }),
+    );
   });
 
   it("organização sem ativação não cria claim nem POST", async () => {

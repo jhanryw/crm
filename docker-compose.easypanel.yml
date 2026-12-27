@@ -4,9 +4,9 @@
 # Variáveis: deploy/easypanel/.env.example. No EasyPanel, cole o conteúdo preenchido
 # no ambiente do serviço Compose e marque "Create .env file". Nunca versionar o .env.
 #
-# Supabase: fica FORA deste compose. Se o SUPABASE_DB_URL usar o nome interno do
-# banco, app e worker precisam entrar na rede do Supabase — descomente os blocos
-# "rede do Supabase" abaixo e informe SUPABASE_DOCKER_NETWORK.
+# Supabase: fica FORA deste compose. app e worker entram também na rede Docker dele
+# (SUPABASE_DOCKER_NETWORK, obrigatória) para alcançar o Postgres e o Kong pelo nome
+# interno. Nada publica porta: banco, Redis e WAHA ficam só nas redes internas.
 x-logging: &logging
   driver: json-file
   options: { max-size: "10m", max-file: "3" }
@@ -19,13 +19,23 @@ services:
     env_file: .env
     environment:
       SUPABASE_DB_ADMIN_URL: ""
+      # Identidade Qarvon; `/admin/marca` (banco) vence estes valores.
+      APP_NAME: ${APP_NAME:-Qarvon CRM}
+      APP_ACCENT_HEX: ${APP_ACCENT_HEX:-#3b4cca}
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     depends_on:
       srh: { condition: service_started }
       waha: { condition: service_started }
-    # rede do Supabase:
-    # networks: [default, supabase]
+    # As três redes são declaradas aqui para sobreviver a deploy, recriação e troca
+    # de imagem, sem `docker network connect`. `default`: waha, srh e scheduler;
+    # `supabase`: Postgres e Kong; `easypanel`: o proxy do EasyPanel chega pelo alias.
+    networks:
+      default: {}
+      supabase: {}
+      easypanel:
+        aliases:
+          - ${EASYPANEL_APP_ALIAS:-qarvon_crm_app}
     logging: *logging
 
   worker:
@@ -35,11 +45,14 @@ services:
     env_file: .env
     environment:
       SUPABASE_DB_ADMIN_URL: ""
+      # Identidade Qarvon; `/admin/marca` (banco) vence estes valores.
+      APP_NAME: ${APP_NAME:-Qarvon CRM}
+      APP_ACCENT_HEX: ${APP_ACCENT_HEX:-#3b4cca}
     stop_grace_period: 40s
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    # rede do Supabase:
-    # networks: [default, supabase]
+    # `default` precisa continuar na lista: é por ela que waha, srh e scheduler falam.
+    networks: [default, supabase]
     logging: *logging
 
   scheduler:
@@ -50,6 +63,8 @@ services:
       TZ: UTC
       INTERNAL_SECRET: ${INTERNAL_SECRET}
       SCHEDULER_APP_ORIGIN: ${SCHEDULER_APP_ORIGIN:-http://app:3000}
+      # Só liga os crons quando o app enxerga o banco (recuo de 5 s a 5 min).
+      SCHEDULER_ESPERAR_BANCO: "true"
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     cap_add: [SETGID]
@@ -102,11 +117,13 @@ services:
       redis: { condition: service_healthy }
     logging: *logging
 
-# rede do Supabase:
-# networks:
-#   supabase:
-#     external: true
-#     name: ${SUPABASE_DOCKER_NETWORK}
+networks:
+  easypanel:
+    external: true
+    name: ${EASYPANEL_DOCKER_NETWORK:-easypanel}
+  supabase:
+    external: true
+    name: ${SUPABASE_DOCKER_NETWORK:?defina SUPABASE_DOCKER_NETWORK (ex. qarvon_supabase-crm_default)}
 
 volumes:
   waha-data:

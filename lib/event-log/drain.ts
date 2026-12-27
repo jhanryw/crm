@@ -15,6 +15,7 @@ import {
   MENSAGEM_QUE_NAO_ENTROU,
 } from "@/lib/event-log/aviso-de-evento-morto";
 import { dispatchEvent, getRegisteredHandlers, type EventRow } from "@/lib/event-log/dispatcher";
+import { areasBloqueadas } from "@/lib/areas/servidor";
 import { logger } from "@/lib/logger";
 import { ehOperante } from "@/lib/organizacao/operante";
 
@@ -378,6 +379,9 @@ export async function drainEventLog(
     for (const id of orgIds) if (!operantes.has(id)) parados.add(id);
   }
 
+  const areasPorOrg = new Map<string, Awaited<ReturnType<typeof areasBloqueadas>>>();
+  for (const id of orgIds) areasPorOrg.set(id, await areasBloqueadas(admin, id));
+
   for (const raw of rows ?? []) {
     const row = raw as unknown as EventRow;
     summary.scanned += 1;
@@ -466,6 +470,7 @@ export async function drainEventLog(
 
     const results = await dispatchEvent(row, {
       orgParada: parados.has(row.organization_id),
+      areas: areasPorOrg.get(row.organization_id),
       soHandlers: escopo?.handlers,
     });
 

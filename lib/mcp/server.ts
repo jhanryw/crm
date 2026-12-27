@@ -14,6 +14,7 @@
  *     com `isError: true`, com o corpo intacto — menos o desfecho INCERTO,
  *     que nao e recusa: pode ter sido feito.
  */
+import { ferramentaBloqueada, type AreaId } from "@/lib/areas/catalogo";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getParseErrorMessage } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import {
@@ -243,6 +244,7 @@ export function createMcpServer(
   modulosLigados: readonly ModuloOpcional[] = [],
   capacidadesLigadas: readonly CapacidadeDaOrganizacao[] = [],
   idempotencyKey?: string,
+  areas: ReadonlySet<AreaId> = new Set(),
 ): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: versaoEmExecucao() },
@@ -263,6 +265,7 @@ export function createMcpServer(
   for (const tool of ferramentas) {
     if (deModuloDesligado(tool.name, modulosLigados)) continue;
     if (deCapacidadeDesligada(tool.name, capacidadesLigadas)) continue;
+    if (ferramentaBloqueada(tool.name, areas)) continue;
     // ESTRITO. O `z.object` que o SDK monta da forma crua DESCARTA a chave que
     // o esquema não declara, e a chamada seguia sem ela: medido, `crm_count_leads`
     // com `periodo` e `created_after` devolveu o histórico inteiro, sem erro, e o

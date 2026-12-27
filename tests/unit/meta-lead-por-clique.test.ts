@@ -46,6 +46,7 @@ function event(n: number): EventRow {
 function database(
   clicks: Array<ReturnType<typeof click>>,
   activations: Array<string | null> = [ACTIVATION],
+  consent: unknown = null,
 ) {
   let orgReads = 0;
   const byMessage = new Map(clicks.map((c) => [c.first_message_id, c]));
@@ -92,7 +93,8 @@ function database(
             },
             error: null,
           };
-        if (table === "contacts") return { data: { phone_number: "+5511999990000" }, error: null };
+        if (table === "contacts")
+          return { data: { phone_number: "+5511999990000", consent }, error: null };
         return { data: null, error: { message: `Tabela inesperada: ${table}` } };
       },
     };
@@ -127,6 +129,16 @@ describe("LeadSubmitted por clique inbound", () => {
       p_click: id(1),
     });
     expect(lerCredencial).not.toHaveBeenCalled();
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it("contato que recusou marketing não tem o clique enviado", async () => {
+    database([click(1)], [ACTIVATION], { marketing: { granted: false } });
+    const enviar = vi.fn();
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
+    expect((await conversaoDeCliqueMetaHandler.handle(event(1))).detail).toBe(
+      "contato_recusou_marketing",
+    );
     expect(enviar).not.toHaveBeenCalled();
   });
 

@@ -45,7 +45,8 @@ export function hojeNoAparelho(agora: Date = new Date()): string {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  leadId: string;
+  leadId?: string;
+  contactId?: string;
   /** O nome do negócio, só para o título dizer de quem é a venda. */
   titulo?: string | null;
   moeda?: string;
@@ -53,7 +54,7 @@ interface Props {
   aoRegistrar?: () => void;
 }
 
-export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda = "BRL", aoRegistrar }: Props) {
+export function RegistrarVendaDialog({ open, onOpenChange, leadId, contactId, titulo, moeda = "BRL", aoRegistrar }: Props) {
   const t = useT();
   const registrar = useRegistrarVenda();
   const [valor, setValor] = useState("");
@@ -63,6 +64,9 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
   const [data, setData] = useState(() => hojeNoAparelho());
   const [tags, setTags] = useState("");
   const [observacao, setObservacao] = useState("");
+  const [produto, setProduto] = useState("");
+  const [recorrencia, setRecorrencia] = useState("");
+  const [pendente, setPendente] = useState(false);
 
   // Reaberta sem desmontar: começa de novo, com a data de hoje.
   function aoMudarAberto(proximo: boolean) {
@@ -71,6 +75,9 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
       setData(hojeNoAparelho());
       setTags("");
       setObservacao("");
+      setProduto("");
+      setRecorrencia("");
+      setPendente(false);
     }
     onOpenChange(proximo);
   }
@@ -87,11 +94,14 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
     enviando.current = true;
     try {
       await registrar.mutateAsync({
-        lead_id: leadId,
+        ...(leadId ? { lead_id: leadId } : { contact_id: contactId }),
         valor_cents: valorCents,
         data,
         tags: tagsDoTexto(tags),
         ...(observacao.trim() ? { observacao: observacao.trim() } : {}),
+        ...(produto.trim() ? { produto: produto.trim() } : {}),
+        ...(recorrencia ? { recorrencia: recorrencia as "mensal" } : {}),
+        ...(pendente ? { status: "pendente" as const } : {}),
       });
       toast.success(t("Venda registrada."));
       aoRegistrar?.();
@@ -160,6 +170,29 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
               onChange={(e) => setObservacao(e.target.value)}
             />
           </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="produto-da-venda">{t("Produto ou serviço (opcional)")}</Label>
+            <Input id="produto-da-venda" maxLength={200} value={produto} onChange={(e) => setProduto(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="recorrencia-da-venda">{t("Recorrência")}</Label>
+            <select
+              id="recorrencia-da-venda"
+              className="h-9 rounded-md border border-border bg-transparent px-2 text-sm"
+              value={recorrencia}
+              onChange={(e) => setRecorrencia(e.target.value)}
+            >
+              <option value="">{t("Venda única")}</option>
+              <option value="mensal">{t("Mensal")}</option>
+              <option value="trimestral">{t("Trimestral")}</option>
+              <option value="semestral">{t("Semestral")}</option>
+              <option value="anual">{t("Anual")}</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={pendente} onChange={(e) => setPendente(e.target.checked)} />
+            {t("Aguardando pagamento (pendente)")}
+          </label>
         </div>
 
         <DialogFooter>

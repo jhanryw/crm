@@ -24,32 +24,33 @@ const VENDA = "77777777-7777-4777-8777-777777777777";
 const QUEM_REGISTROU = "55555555-5555-4555-8555-555555555555";
 const OUTRO_ATENDENTE = "88888888-8888-4888-8888-888888888888";
 
-function montar(orgDaVenda = ORG) {
+function montar(orgDaVenda = ORG, status = "confirmada") {
   const apagadas: Array<Array<[string, unknown]>> = [];
-  const linhas = [{ id: VENDA, organization_id: orgDaVenda, created_by: QUEM_REGISTROU, valor_cents: 100 }];
+  const gravadas: Array<Record<string, unknown>> = [];
+  const linhas = [{ id: VENDA, organization_id: orgDaVenda, created_by: QUEM_REGISTROU, valor_cents: 100, status }];
   function from() {
     const filtros: Array<[string, unknown]> = [];
-    let apagando = false;
     const q: Record<string, unknown> = {
       select: () => q,
-      delete() {
-        apagando = true;
+      update(campos: Record<string, unknown>) {
+        q.maybeSingle = async () => {
+          apagadas.push(filtros);
+          gravadas.push(campos);
+          return { data: { id: VENDA, status: campos.status }, error: null };
+        };
         return q;
       },
+      neq: () => q,
       eq(c: string, v: unknown) {
         filtros.push([c, v]);
         return q;
       },
       maybeSingle: async () => ({ data: linhas.find((l) => filtros.every(([c, v]) => (l as Record<string, unknown>)[c] === v)) ?? null, error: null }),
-      then(ok: (v: unknown) => unknown) {
-        if (apagando) apagadas.push(filtros);
-        return Promise.resolve({ data: null, error: null }).then(ok);
-      },
     };
     return q;
   }
   vi.mocked(createAdminClient).mockReturnValue({ from: vi.fn(from) } as never);
-  return { apagadas };
+  return { apagadas, gravadas };
 }
 
 function auth(userId: string, role: string) {
@@ -68,15 +69,16 @@ const apagar = () =>
 beforeEach(() => vi.clearAllMocks());
 
 describe("DELETE /api/v1/vendas/[id]", () => {
-  it("quem registrou apaga, com a organização no filtro, e audita", async () => {
+  it("quem registrou cancela (a linha fica), com a organização no filtro, e audita", async () => {
     auth(QUEM_REGISTROU, "agent");
-    const { apagadas } = montar();
+    const { apagadas, gravadas } = montar();
 
     const res = await apagar();
 
     expect(res.status).toBe(200);
+    expect(gravadas[0]).toMatchObject({ status: "cancelada", cancelada_por: QUEM_REGISTROU });
     expect(apagadas[0]).toContainEqual(["organization_id", ORG]);
-    expect(vi.mocked(audit)).toHaveBeenCalledWith(expect.objectContaining({ action: "venda.apagada" }));
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(expect.objectContaining({ action: "venda.cancelada" }));
   });
 
   it("outro atendente não apaga: 403", async () => {
@@ -107,5 +109,14 @@ describe("DELETE /api/v1/vendas/[id]", () => {
 
     expect(res.status).toBe(404);
     expect(apagadas).toHaveLength(0);
+  });
+});
+
+describe("venda cancelada é final", () => {
+  it("cancelar de novo responde 409", async () => {
+    auth(QUEM_REGISTROU, "agent");
+    const { gravadas } = montar(ORG, "cancelada");
+    expect((await apagar()).status).toBe(409);
+    expect(gravadas).toHaveLength(0);
   });
 });

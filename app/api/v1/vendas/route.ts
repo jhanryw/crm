@@ -24,19 +24,21 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { origemDoContato } from "@/lib/leads/origem-do-contato";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { MOEDA_PADRAO } from "@/lib/money";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { lerPaginado } from "@/lib/supabase/pagina";
 import { criarVendaSchema, type VendaRegistrada } from "@/lib/vendas/registradas";
+import { recusaDeVendedor } from "@/lib/vendas/vendedor";
 
 export const dynamic = "force-dynamic";
 
 /** Tag do endpoint no recibo de idempotência. Muda de rota, muda de recibo. */
 const ENDPOINT = "POST /api/v1/vendas";
 
-const COLUNAS = "id, lead_id, contact_id, valor_cents, currency, data, tags, observacao, created_by, created_at";
+const COLUNAS = "id, lead_id, contact_id, valor_cents, currency, data, tags, observacao, created_by, created_at, status, vendedor_user_id, origem, campanha, produto, recorrencia, cancelada_em, motivo_cancelamento";
 
 const listarSchema = z
   .object({
@@ -113,11 +115,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   // A moeda da venda é a do NEGÓCIO (a soma do Valor só conta essa); venda só de
   // contato fica na da organização.
   let moedaDoNegocio: string | null = null;
+  let origemDoNegocio: string | null = null;
   if (venda.lead_id) {
     const sessao = await createClient();
     const { data: lead, error } = await sessao
       .from("crm_leads")
-      .select("id, contact_id, currency")
+      .select("id, contact_id, currency, source")
       .eq("organization_id", orgId)
       .eq("id", venda.lead_id)
       .maybeSingle();
@@ -125,23 +128,40 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (!lead) return fail("not_found", "Negócio não encontrado.", 404, { requestId });
     const doNegocio = (lead as { contact_id: string | null }).contact_id;
     moedaDoNegocio = (lead as { currency: string | null }).currency?.trim() || null;
+    origemDoNegocio = (lead as { source?: string | null }).source ?? null;
     if (contactId && doNegocio && contactId !== doNegocio) {
       return fail("validation_failed", "O contato não é o deste negócio.", 422, { requestId });
     }
     contactId = contactId ?? doNegocio;
   }
 
+  // VENDEDOR: por padrão quem registra. Atribuir a outra pessoa é do gestor, e a
+  // pessoa tem de ser desta organização.
+  const vendedor = venda.vendedor_user_id ?? authz.user.id;
+  if (vendedor !== authz.user.id) {
+    const recusa = await recusaDeVendedor(admin, authz.org, vendedor, requestId);
+    if (recusa) return recusa;
+  }
+
   // O CONTATO: desta organização (filtro à mão — o admin bypassa a RLS).
+  // Origem e campanha: o que veio no corpo, senão o primeiro toque do contato.
+  let origem = venda.origem ?? null;
+  let campanha = venda.campanha ?? null;
   if (contactId) {
     const { data: contato, error } = await admin
       .from("contacts")
-      .select("id")
+      .select("id, source, source_metadata")
       .eq("organization_id", orgId)
       .eq("id", contactId)
       .maybeSingle();
     if (error) return fail("internal_error", "Não foi possível conferir o contato.", 500, { requestId });
     if (!contato) return fail("not_found", "Contato não encontrado.", 404, { requestId });
+    const ficha = contato as { source?: string | null; source_metadata?: Record<string, unknown> | null };
+    const atribuicao = origemDoContato(ficha.source_metadata, ficha.source ?? "manual");
+    origem ??= atribuicao.origem;
+    campanha ??= atribuicao.campanha;
   }
+  origem ??= origemDoNegocio;
 
   /**
    * Grava a venda e audita. LANÇA quando o banco recusa: operação que falhou não
@@ -162,6 +182,12 @@ export async function POST(req: NextRequest): Promise<Response> {
         tags: venda.tags,
         observacao: venda.observacao,
         created_by: quemRegistra,
+        status: venda.status,
+        vendedor_user_id: vendedor,
+        origem: origem?.slice(0, 120) ?? null,
+        campanha: campanha?.slice(0, 200) ?? null,
+        produto: venda.produto ?? null,
+        recorrencia: venda.recorrencia ?? null,
       })
       .select(COLUNAS)
       .single();

@@ -220,7 +220,7 @@ describe("0150 — a dívida de RBAC não cresce", () => {
       select coalesce(string_agg(distinct tablename, ','), '') from pg_policies
        where schemaname = 'public'
          and tablename in (${corrigidas.map((t) => `'${t}'`).join(",")})
-         and cmd = 'ALL'
+         and cmd = 'ALL' and policyname <> 'qarvon_area' -- restritiva de módulo (9903)
          and (coalesce(qual, '') || coalesce(with_check, '')) not like '%role_at_least%';
     `);
     expect(semRole.trim()).toBe("");
@@ -231,7 +231,7 @@ describe("0150 — a dívida de RBAC não cresce", () => {
       select coalesce(string_agg(distinct tablename, ',' order by tablename), '') from pg_policies
        where schemaname = 'public'
          and permissive = 'PERMISSIVE' -- a restritiva só estreita: não dá escrita a ninguém
-         and cmd = 'ALL'
+         and cmd = 'ALL' and policyname <> 'qarvon_area' -- restritiva de módulo (9903)
          and (coalesce(qual, '') || coalesce(with_check, '')) not like '%role_at_least%';
     `)
       .trim()

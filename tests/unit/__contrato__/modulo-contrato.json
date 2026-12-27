@@ -199,6 +199,7 @@
       "GET /api/v1/reports/activities",
       "GET /api/v1/reports/comercial",
       "GET /api/v1/reports/financeiro",
+      "GET /api/v1/reports/indicadores",
       "GET /api/v1/reports/painel-de-vendas",
       "GET /api/v1/reports/tags",
       "GET /api/v1/reports/vendas/export",
@@ -275,6 +276,7 @@
       "GET /api/v1/companies/lookup",
       "GET /api/v1/contacts",
       "GET /api/v1/contacts/[id]",
+      "GET /api/v1/contacts/[id]/atribuicao",
       "GET /api/v1/contacts/[id]/avatar",
       "GET /api/v1/contacts/[id]/carteira",
       "GET /api/v1/contacts/[id]/compras",
@@ -303,6 +305,7 @@
       "POST /api/v1/companies/[id]/enrich",
       "POST /api/v1/contacts",
       "POST /api/v1/contacts/[id]/always-human",
+      "POST /api/v1/contacts/[id]/atribuicao",
       "POST /api/v1/contacts/[id]/avatar",
       "POST /api/v1/contacts/[id]/empresa-da-prospeccao",
       "POST /api/v1/contacts/[id]/personal",
@@ -1784,6 +1787,16 @@
           "nome": "periodoSchema",
           "origem": "local",
           "hash": "f4cc2c9fb73d1f3e"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/reports/indicadores": {
+      "corpo": [
+        {
+          "nome": "querySchema",
+          "origem": "local",
+          "hash": "edf2a4d4d22ca565"
         }
       ],
       "resposta": []

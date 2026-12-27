@@ -13,6 +13,7 @@
  * se alguém pagou. Marcar como paga automaticamente encheria o caixa de dinheiro
  * que não saiu, e o saldo do relatório passaria a mentir todo dia 5.
  */
+import { semAreaDesligada } from "@/lib/areas/servidor";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -120,7 +121,7 @@ async function handle(req: NextRequest): Promise<Response> {
   let jaExistiam = 0;
   let falharam = 0;
 
-  for (const molde of moldes) {
+  for (const molde of await semAreaDesligada(admin, ["financeiro"], moldes, (m) => m.organization_id)) {
     const competencia = competenciaDoMes(ano, mes, molde.day_of_month);
 
     // Só gera quando a data já chegou. Sem isto, no dia 1 nasceriam as doze

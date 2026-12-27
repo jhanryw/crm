@@ -29,28 +29,120 @@ Só o app recebe domínio. Contexto de build dos três: raiz do repositório.
 Comandos: os `CMD` das imagens, sem sobrescrever.
 Variáveis: [`.env.minimal.example`](.env.minimal.example), classificadas em [`VARIAVEIS.md`](VARIAVEIS.md). Referência de compose: [`docker-compose.easypanel.yml`](../../docker-compose.easypanel.yml).
 
-## Banco (instância Supabase dedicada, banco novo)
+## Ordem de uma instalação nova
 
-Rodar como dono do banco, com `-v ON_ERROR_STOP=1`, nesta ordem:
+1. Enviar o código ao GitHub (ver "Antes do primeiro push").
+2. Instalar o banco.
+3. Preencher as variáveis e fazer o deploy.
+4. Criar o superadministrador.
 
-1. `deploy/easypanel/sql/00-extensoes.sql`
-2. `supabase/baseline.sql` (não usar `supabase/migrations/`)
-3. `deploy/easypanel/sql/10-segredos.sql` (instruções no cabeçalho)
-4. `deploy/easypanel/sql/20-cadastro-por-convite.sql`
+## Banco (Supabase self-hosted dedicado, banco novo)
 
-Atualização de banco existente **não** é essa sequência: ver `hostgator-setup-kit/update.sh`
-(o baseline é reaplicado tolerando apenas os erros de "já existe").
+Na VPS, com o repositório presente (um `git clone`, ou a pasta de código que o EasyPanel já
+baixou, em geral `/etc/easypanel/projects/<projeto>/<serviço>/code`):
 
-## Primeiro superadministrador
+```bash
+./deploy/easypanel/install.sh --env-file /caminho/do/.env
+```
 
-No console do serviço **worker** (tem o código e o `tsx`), com as três variáveis só no comando:
+O script copia os SQL para o contêiner `qarvon_supabase-crm-db-1` (outro nome: `--container`),
+pede a confirmação `instalar` e roda [`sql/install.sql`](sql/install.sql) numa transação só:
+conferência do destino, extensões, `supabase/baseline.sql`, chaves de cifra, cadastro por
+convite, registro e verificação. Se algo falhar, **nada fica no banco** e pode rodar de novo.
 
-```sh
-OWNER_EMAIL='...' OWNER_PASSWORD='...' OWNER_ORG_NAME='Qarvon' \
-  node --import tsx scripts/bootstrap-owner.ts
+- A senha do Postgres é lida do próprio contêiner. As chaves `CPF_ENCRYPTION_KEY` e
+  `NUVEMSHOP_OAUTH_ENCRYPTION_KEY` vêm do `--env-file`, do ambiente ou de um prompt sem eco,
+  e têm de ser **as mesmas** dos serviços.
+- O SQL que grava as chaves pode aparecer no log do Postgres se `log_statement=all` estiver ligado.
+- Recusa: `public` com tabelas, instalação anterior, usuários já existentes no Auth
+  (`--permitir-usuarios` se o Supabase for mesmo dedicado) e serviços auth/storage que ainda não
+  criaram as próprias tabelas.
+- `supabase/migrations/` **não** é aplicada: o baseline já a contém.
+
+Conferir a qualquer momento:
+
+```bash
+./deploy/easypanel/install.sh --verificar
+```
+
+A saída esperada termina em `OK: instalação verificada.`, com cerca de 254 tabelas,
+`cadastro = so_convite` e a última migration contemplada.
+
+### Atualizações futuras
+
+Faça backup e, na raiz do repositório, liste e depois aplique o que falta:
+
+```bash
+DATABASE_URL='postgresql://...' bash deploy/easypanel/sql/atualizar-qarvon.sh
+```
+
+```bash
+DATABASE_URL='postgresql://...' bash deploy/easypanel/sql/atualizar-qarvon.sh --aplicar
+```
+
+O script não reaplica o baseline: registra cada migration em `public.qarvon_migracoes` e atualiza
+`private.qarvon_instalacao.ultima_migration`. Ensaie antes numa cópia do banco. Não rode
+`install.sh` em banco instalado (ele recusa).
+
+## Rede do Supabase e conexão
+
+O compose liga `app` e `worker` à rede `default` **e** à rede externa
+`SUPABASE_DOCKER_NETWORK`, e o `app` também à rede `easypanel` com o alias `qarvon_crm_app`
+(`EASYPANEL_DOCKER_NETWORK`, `EASYPANEL_APP_ALIAS`); não é preciso `docker network connect`.
+
+```
+SUPABASE_DOCKER_NETWORK=qarvon_supabase-crm_default
+SUPABASE_DB_URL=postgresql://postgres:<SENHA_CODIFICADA>@qarvon_supabase-crm-db-1:5432/postgres
+SUPABASE_SERVER_URL=http://qarvon_supabase-crm-kong-1:8000
+```
+
+`NEXT_PUBLIC_SUPABASE_URL` continua sendo o endereço **público** do Supabase (o navegador usa).
+A senha na URL precisa ser codificada (`@ : / # ? % $` quebram a URL, e `$` é interpolado pelo
+Compose). Para codificar sem deixar a senha no histórico:
+
+```bash
+python3 -c 'import getpass,urllib.parse; print(urllib.parse.quote(getpass.getpass("Senha: "), safe=""))'
+```
+
+## Superadministrador
+
+Depois do banco instalado e do worker no ar. Descubra o nome do contêiner com
+`docker ps --format '{{.Names}}' | grep worker` e rode, trocando `NOME_DO_WORKER`:
+
+```bash
+docker exec -it NOME_DO_WORKER sh -c 'read -p "E-mail: " OWNER_EMAIL; read -s -p "Senha: " OWNER_PASSWORD; echo; export OWNER_EMAIL OWNER_PASSWORD OWNER_ORG_NAME=Qarvon; node --import tsx scripts/bootstrap-owner.ts'
 ```
 
 Rodar de novo com o mesmo e-mail **troca a senha** dessa conta.
+
+## Deploy: build no EasyPanel ou imagens prontas
+
+**Build no EasyPanel** (`docker-compose.easypanel.yml`, o atual). Os Dockerfiles reaproveitam o
+store do pnpm e o cache do Next entre builds no mesmo host, e mudança em `deploy/`, `.github/`,
+compose ou READMEs não invalida o build. Mudou **só variável** de ambiente: não há o que
+compilar, basta recriar os contêineres. Pela linha de comando, na pasta do código, use o **mesmo
+nome de projeto** do EasyPanel (veja em `docker compose ls`), senão sobe uma segunda pilha:
+
+```bash
+docker compose -p NOME_DO_PROJETO -f docker-compose.easypanel.yml up -d --no-build
+```
+
+(O EasyPanel costuma acrescentar um arquivo próprio para o domínio; `docker compose ls` mostra
+todos os `-f` em uso, repita-os.)
+
+No EasyPanel, o botão de deploy reaproveita as camadas em cache; não use "rebuild sem cache".
+
+**Imagens do GHCR** (`docker-compose.easypanel-ghcr.yml`): a VPS só baixa. Publicação,
+autenticação, versões e rollback: [`GHCR.md`](GHCR.md). Troca das credenciais padrão:
+[`CREDENCIAIS.md`](CREDENCIAIS.md).
+
+WhatsApp por QR Code (uso por empresa, riscos, homologação): [`WHATSAPP.md`](WHATSAPP.md).
+
+## Worker e scheduler sem banco
+
+O worker fica de pé e tenta de novo (5 s dobrando até 60 s) até o schema existir; aparece como
+`unhealthy` enquanto espera. O scheduler só liga os crons quando `/api/v1/health` mostra o banco
+ok (5 s até 5 min).
 
 ## Pontos de atenção
 
@@ -59,8 +151,7 @@ Rodar de novo com o mesmo e-mail **troca a senha** dessa conta.
   recusa o que chega pelo proxy.
 - O cadastro direto na API do Supabase só fecha com `DISABLE_SIGNUP=true` na instância.
   O convite continua funcionando com ele ligado.
-- A atualização pela tela do produto (kit `update.sh`/`agent.sh`) não se aplica aqui:
-  atualizar é `git push` e novo deploy, mais o banco quando o `baseline.sql` mudar.
+- A atualização pela tela do produto (kit `update.sh`/`agent.sh`) não se aplica aqui.
 
 ## E-mail e usuários
 
@@ -68,9 +159,7 @@ Rodar de novo com o mesmo e-mail **troca a senha** dessa conta.
 - Com convite: quem aceita precisa receber a confirmação, então configure o SMTP **no Supabase**
   (GoTrue) além do SMTP do CRM.
 
-## Antes do primeiro push
+## GitHub Actions
 
-- **Desligue o GitHub Actions no repositório** (Settings → Actions → General → Disable).
-  Os workflows herdados em `.github/workflows/` disparam em push na `main` (publicam
-  imagens e cortam release) e por agenda, a cada 5 ou 15 minutos.
-- Envie só a branch: `git push <remote> main`. Não use `--tags` (tags `v*` disparam publicação).
+Só `.github/workflows/qarvon-images.yml` está ativo, e é manual. Os herdados estão em
+`.github/workflows-arquivados/`.

@@ -1,0 +1,103 @@
+# Qarvon CRM — constrói as imagens privadas e publica no GHCR.
+# Só manual: nenhum push dispara build. É o ÚNICO workflow ativo; os herdados estão
+# em .github/workflows-arquivados/.
+#
+# Componente cujo conteúdo não mudou não é reconstruído: a imagem anterior
+# (tag src-<hash>) apenas recebe as tags novas. Assim as três sempre têm a mesma
+# tag de commit, que é o que o compose usa (QCRM_IMAGE_TAG).
+name: qarvon-images
+
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Tag extra de versão (ex.: qcrm-1.0.0). Opcional."
+        type: string
+        required: false
+      reconstruir:
+        description: "Reconstruir mesmo sem mudança (atualiza a imagem base)."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: qarvon-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  imagem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: app, dockerfile: Dockerfile }
+          - { nome: worker, dockerfile: Dockerfile.worker }
+          - { nome: scheduler, dockerfile: Dockerfile.scheduler }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decidir entre construir e reaproveitar
+        id: plano
+        env:
+          NOME: ${{ matrix.nome }}
+          VERSAO: ${{ inputs.versao }}
+          RECONSTRUIR: ${{ inputs.reconstruir }}
+        run: |
+          set -euo pipefail
+          imagem="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qarvon-crm-$NOME"
+          fonte="$imagem:src-$(scripts/qarvon-hash-da-imagem.sh "$NOME")"
+          if [ -n "$VERSAO" ] && ! printf '%s' "$VERSAO" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
+            echo "versao inválida: $VERSAO" >&2; exit 1
+          fi
+          {
+            echo "tags<<FIM"
+            echo "$imagem:$GITHUB_SHA"
+            echo "$fonte"
+            [ "$GITHUB_REF" = refs/heads/main ] && echo "$imagem:latest"
+            [ -n "$VERSAO" ] && echo "$imagem:$VERSAO"
+            echo "FIM"
+          } >> "$GITHUB_OUTPUT"
+          echo "fonte=$fonte" >> "$GITHUB_OUTPUT"
+          if [ "$RECONSTRUIR" != true ] && docker buildx imagetools inspect "$fonte" >/dev/null 2>&1; then
+            echo "construir=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "construir=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Reaproveitar a imagem existente
+        if: steps.plano.outputs.construir == 'false'
+        env:
+          TAGS: ${{ steps.plano.outputs.tags }}
+          FONTE: ${{ steps.plano.outputs.fonte }}
+        run: |
+          set -euo pipefail
+          args=()
+          while read -r tag; do [ -n "$tag" ] && args+=(-t "$tag"); done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$FONTE"
+
+      # Sem build-args de ambiente: a imagem é genérica e os valores entram em runtime.
+      # O cache de camadas (inclusive a das dependências) fica no cache do Actions.
+      - uses: docker/build-push-action@v7
+        if: steps.plano.outputs.construir == 'true'
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          build-args: APP_VERSION=${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: ${{ steps.plano.outputs.tags }}
+          cache-from: type=gha,scope=qarvon-${{ matrix.nome }}
+          cache-to: type=gha,scope=qarvon-${{ matrix.nome }},mode=max

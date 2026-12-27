@@ -4,6 +4,7 @@
  * recover-stuck-messages/route.ts (lógica pura separada do handler HTTP,
  * ok()/fail() como wrapper, audit() só quando houve efeito).
  */
+import { semAreaDesligada } from "@/lib/areas/servidor";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -109,7 +110,7 @@ async function rodarVencimento(
   for (const orgId of new Set(vencidas.map((p) => p.organization_id))) {
     if (await moduloLigado(admin, "propostas", orgId)) organizacoesPermitidas.add(orgId);
   }
-  const aVencer = vencidas.filter((p) => organizacoesPermitidas.has(p.organization_id));
+  const aVencer = await semAreaDesligada(admin, ["propostas"], vencidas.filter((p) => organizacoesPermitidas.has(p.organization_id)), (p) => p.organization_id);
   if (aVencer.length === 0) return { vencidas: 0 };
 
   const idiomas = new Map<string, Idioma>();

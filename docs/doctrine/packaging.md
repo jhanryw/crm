@@ -93,7 +93,7 @@ worker:
 
 ### 2. Publicação é ato do CI, e carrega procedência
 
-Imagem nossa só existe se saiu de `.github/workflows/publish-image.yml`. Ela carrega os labels
+Imagem nossa só existe se saiu de `.github/workflows-arquivados/publish-image.yml`. Ela carrega os labels
 OCI — no mínimo `source`, `revision`, `version`, `licenses` — e é construída para `linux/amd64` e `linux/arm64`.
 
 - **Por quê:** duas razões distintas. **(a) Arquitetura:** um `docker build` local pode produzir

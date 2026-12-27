@@ -695,7 +695,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
     expect(ev.user_data.ph).toEqual([INTERNOS.hash("5511988887777")]);
   });
 
-  it("contato da página restrito (recusou marketing) com fbclid válido e cookies leva ph e fbc remontado, nunca o cookie nem fbp (C12/C18)", async () => {
+  it("contato da página restrito (bloqueado) com fbclid válido e cookies leva ph e fbc remontado, nunca o cookie nem fbp (C12/C18)", async () => {
     const cookieFbc = `fb.2.1700000000123.${FBCLID}.ABcDEFGh`;
     const cookieFbp = "fb.1.1700000000123.1098115397";
     const fbcRemontado = `fb.1.${Date.parse(MENSAGEM_EM)}.${FBCLID}`;
@@ -706,7 +706,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
         fbp: cookieFbp,
         origem_capturada_em: MENSAGEM_EM,
       }),
-      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      is_blocked: true,
     };
 
     const atribuicao = await lerAtribuicao(
@@ -753,7 +753,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
         fbp: cookieFbp,
         origem_capturada_em: MENSAGEM_EM,
       }),
-      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      is_blocked: true,
     };
 
     const atribuicao = await lerAtribuicao(
@@ -787,7 +787,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
   it("contato da página restrito só com fbp (sem fbc) omite identidadeDoNavegador (C12)", async () => {
     const contatoRestritoSoFbp = {
       ...contatoDoLink({ fbp: "fb.1.1700000000123.1098115397", origem_capturada_em: MENSAGEM_EM }),
-      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      is_blocked: true,
     };
     const atribuicao = await lerAtribuicao(
       fakeAdmin({ contacts: contatoRestritoSoFbp }) as never,
@@ -809,7 +809,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
     ]) {
       const contatoRestritoSemFbclid = {
         ...contatoDoLink(extra),
-        consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+        is_blocked: true,
       };
 
       const atribuicao = await lerAtribuicao(
@@ -846,7 +846,6 @@ describe("o `fbc` de quem veio pelo link da página", () => {
     ["anonimizado", { is_anonymized: true }],
     ["bloqueado", { is_blocked: true }],
     ["contato pessoal", { is_personal: true }],
-    ["recusou marketing", { consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } } }],
   ])(
     "guarda de restrição cobre o motivo '%s': nunca envia cookies; sem fbclid fica sem fbc, com fbclid leva só o remontado (C14/C18/C21)",
     async (_motivo, restricao) => {
@@ -948,7 +947,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
     for (const adPlatformExtra of [{ ad_platform: "meta_ads" }, {}]) {
       const contatoFormularioRestrito = {
         phone_number: "+55 (11) 98888-7777",
-        consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+        is_blocked: true,
         source_metadata: {
           ...adPlatformExtra,
           ad_source_id: FBCLID,
@@ -983,7 +982,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
         fbp: cookieFbp,
         origem_capturada_em: MENSAGEM_EM,
       }),
-      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      is_blocked: true,
     };
     const atribComFbclid = await lerAtribuicao(
       fakeAdmin({ contacts: comFbclid }) as never,
@@ -1020,7 +1019,7 @@ describe("o `fbc` de quem veio pelo link da página", () => {
         fbp: cookieFbp,
         origem_capturada_em: MENSAGEM_EM,
       }),
-      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      is_blocked: true,
     };
     const atribSemFbclid = await lerAtribuicao(
       fakeAdmin({ contacts: semFbclid }) as never,
@@ -1695,7 +1694,6 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     ["anonimizado", { is_anonymized: true }],
     ["bloqueado", { is_blocked: true }],
     ["contato pessoal", { is_personal: true }],
-    ["recusou marketing", { consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } } }],
   ])(
     "contato restringido (%s) nunca leva IP nem navegador do clique (K7)",
     async (_motivo, restricao) => {

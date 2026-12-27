@@ -118,6 +118,9 @@ CRONS="
 # uma propriedade por volta relê o que mudou. Não instalado, a rota sai na
 # primeira linha; sem adaptador que sincronize, sai sem ler tabela nenhuma.
 */10 * * * *|120|api/v1/cron/hotelaria-sincronizar
+# MÉTRICAS DA META (Qarvon). De hora em hora; a rota só lê uma conta a cada 3 h
+# e sem conexão cadastrada não faz chamada nenhuma.
+23 * * * *|300|api/v1/cron/ads-sync
 # O LEMBRETE DE TAREFA. A cada 5 minutos porque a antecedência é escolhida
 # pela PESSOA (15 min, 1 h que é o padrão, ou 1 dia): uma varredura mais lenta
 # transformaria avisar 15 minutos antes em avisar até 20. Barato: só tarefa
@@ -255,5 +258,21 @@ echo "$CRONS" | while IFS='|' read -r quando timeout rota; do
   printf '%s curl -fsS -m%s -H '"'"'@%s'"'"' "%s/%s" >/dev/null || echo "deskcomm-cron: FALHOU %s — veja o erro do curl logo acima; se for 401 ou 403, o segredo que este scheduler manda não é o que o app enxerga: confira INTERNAL_SECRET/INTERNAL_CRON_SECRET no .env e rode docker compose up -d --force-recreate app scheduler" >&2\n' \
     "$quando" "$timeout" "$AUTH_FILE" "$APP_ORIGIN" "$rota" "$rota" >> "$DESTINO"
 done
+
+# Opcional (SCHEDULER_ESPERAR_BANCO=true): só liga os crons quando o app enxerga
+# o banco. Banco vazio ou fora do ar faria cada linha falhar a cada minuto.
+# Só o check do banco conta: WAHA ou Redis fora não seguram as demais tarefas.
+if [ "${SCHEDULER_ESPERAR_BANCO:-false}" = "true" ]; then
+  trap 'exit 0' TERM INT
+  espera=5
+  until curl -sS -m10 "$APP_ORIGIN/api/v1/health" 2>/dev/null | grep -q '"supabase":{"status":"ok"'; do
+    echo "scheduler: o app ainda não enxerga o banco; nova tentativa em ${espera}s." >&2
+    sleep "$espera" & wait $!
+    espera=$((espera * 2))
+    [ "$espera" -le 300 ] || espera=300
+  done
+  trap - TERM INT
+  echo "scheduler: banco disponível, ligando os crons." >&2
+fi
 
 exec crond -f -l 2

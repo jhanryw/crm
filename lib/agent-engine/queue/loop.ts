@@ -85,6 +85,14 @@ export function intervaloDeEspera(
   return Math.min(faltaMs, intervalos.ociosoMs);
 }
 
+export const RECUO_MAXIMO_POR_FALHA_MS = 30_000;
+
+/** 0 sem falha; depois dobra a partir de `baseMs`, até o teto. */
+export function recuoPorFalha(baseMs: number, falhasSeguidas: number): number {
+  if (falhasSeguidas <= 0) return 0;
+  return Math.min(baseMs * 2 ** Math.min(falhasSeguidas, 20), RECUO_MAXIMO_POR_FALHA_MS);
+}
+
 export interface DepsDoLoopDaFila<J> {
   /** Milissegundos até o próximo job claimável, ou `null` se a fila está vazia. */
   relogio: () => Promise<number | null>;
@@ -116,6 +124,8 @@ export async function rodarLoopDaFila<J>(deps: DepsDoLoopDaFila<J>): Promise<voi
   // zero no mesmo instante em que o relógio volta a acusar trabalho — a fila que
   // acorda não paga o recuo que acumulou dormindo.
   let rodadasOciosa = 0;
+  // Claim que falha em sequência (banco fora) recua em vez de repetir no ritmo curto.
+  let falhasSeguidas = 0;
 
   while (!deps.deveParar()) {
     // A geração do wake no TOPO da volta: é a régua contra a qual a hora de
@@ -151,7 +161,9 @@ export async function rodarLoopDaFila<J>(deps: DepsDoLoopDaFila<J>): Promise<voi
     if (faltaMs !== null && faltaMs <= 0) {
       try {
         claimados = await deps.claimar();
+        falhasSeguidas = 0;
       } catch (err) {
+        falhasSeguidas += 1;
         deps.log.error('claim falhou', {
           error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
         });
@@ -168,7 +180,10 @@ export async function rodarLoopDaFila<J>(deps: DepsDoLoopDaFila<J>): Promise<voi
       // agora enxerga o job recém-enfileirado. Não é soneca pendente: a geração
       // é reabsorvida no topo da próxima volta.
       if (deps.soneca.geracao() !== geracaoNoInicio) continue;
-      const espera = intervaloDeEspera(faltaMs, deps.intervalos, rodadasOciosa);
+      const espera = Math.max(
+        intervaloDeEspera(faltaMs, deps.intervalos, rodadasOciosa),
+        recuoPorFalha(deps.intervalos.retryMs, falhasSeguidas),
+      );
       // O contador avança DEPOIS de calcular a espera desta rodada: a primeira
       // volta com a fila vazia dorme o piso, não o piso dobrado. Só o relógio
       // dizendo `null` acumula recuo; `faltaMs` numérico (inclusive o vencido que

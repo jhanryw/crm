@@ -1,4 +1,5 @@
 /** Apresentação por vínculo. Nunca é autorização de página, API ou ação. */
+import { caminhoBloqueado, type AreaId } from "@/lib/areas/catalogo";
 import { z } from "zod";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
@@ -152,8 +153,16 @@ export function permitidos(
   modulos?: readonly ModuloOpcional[],
   capacidades?: readonly CapacidadeDaOrganizacao[],
 ): NavMetadata[] {
+  // O layout de `/app` junta às capacidades um `sem_area:<id>` por área desligada
+  // (Qarvon): menu, hub, ⌘K e barra inferior filtram sem parâmetro novo.
+  const desligadas = new Set(
+    ((capacidades ?? []) as readonly string[])
+      .filter((c) => c.startsWith("sem_area:"))
+      .map((c) => c.slice("sem_area:".length) as AreaId),
+  );
   return (NAV_CATALOG as readonly NavMetadata[]).filter(
     (d) =>
+      !caminhoBloqueado(d.href, desligadas) &&
       !d.agenciaOnly && canSee(d, platform, role) &&
       (!modulos || !d.modulo || modulos.includes(d.modulo)) &&
       (!capacidades || !d.capacidade || capacidades.includes(d.capacidade)),
@@ -274,8 +283,13 @@ export function interfaceTemDestino(
  * senão Perfil. Nunca 404, nunca tela vazia: um href fora de `visible` não é
  * devolvido por nenhum caminho.
  */
-export function homeDaInterface(raw: unknown, platform: boolean, role: Role | null): string {
-  const visible = destinosDaInterface(raw, platform, role);
+export function homeDaInterface(
+  raw: unknown,
+  platform: boolean,
+  role: Role | null,
+  capacidades?: readonly CapacidadeDaOrganizacao[],
+): string {
+  const visible = destinosDaInterface(raw, platform, role, undefined, capacidades);
   const { inicio } = lerInterface(raw).settings;
   const escolhida = inicio ? visible.find((d) => d.href === inicio) : undefined;
   if (escolhida) return escolhida.href;

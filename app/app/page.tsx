@@ -1,3 +1,5 @@
+import { areasBloqueadas } from "@/lib/areas/servidor";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { homeDaInterface } from "@/lib/navigation/interface";
@@ -9,6 +11,9 @@ export default async function AppHome() {
       org?.interface_settings,
       user.is_platform_admin && !user.support,
       org?.role ?? null,
+      org
+        ? ([...(await areasBloqueadas(createAdminClient(), org.orgId))].map((a) => `sem_area:${a}`) as never[])
+        : undefined,
     ),
   );
 }

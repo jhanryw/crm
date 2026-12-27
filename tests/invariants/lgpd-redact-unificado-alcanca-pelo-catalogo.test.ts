@@ -260,6 +260,13 @@ const DECISOES: Record<string, Decisao> = {
       "`trg_vendas_do_contato_anonimizado`, em `contacts` AFTER UPDATE OF is_anonymized, zera as duas. " +
       "Valor, moeda e dia FICAM: são o registro do dinheiro, e o painel de vendas continua somando.",
   },
+  atribuicoes_de_marketing: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "9904 (Qarvon): `observacao` é texto livre sobre o contato — `trg_qarvon_redigir_atribuicao`, em `contacts` " +
+      "AFTER UPDATE OF is_anonymized, a apaga. Canal, grau e identificadores de anúncio FICAM: não nomeiam a pessoa.",
+  },
   mensagens_agendadas: {
     decidida: "redigir",
     caminho: "gatilho",

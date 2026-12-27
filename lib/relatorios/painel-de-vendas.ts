@@ -15,7 +15,8 @@
  *  - NEGÓCIO GANHO SEM VENDA REGISTRADA: o card foi para a etapa de ganho e
  *    ninguém registrou venda — conta como uma venda, pelo valor do card e pela
  *    data do GANHO, no fuso da organização (o comportamento de antes).
- *  - Negócio ganho QUE TEM venda registrada (de qualquer data) não conta pelo
+ *  - Só venda CONFIRMADA é receita: pendente e cancelada não somam.
+ *  - Negócio ganho QUE TEM venda registrada (de qualquer data e status) não conta pelo
  *    ganho: as vendas registradas dele já contam. Sem isto o mesmo dinheiro
  *    entraria duas vezes.
  *
@@ -78,8 +79,11 @@ export interface VendaRegistradaDoPainel {
   /** AAAA-MM-DD — o dia da venda na parede da empresa. */
   data: string;
   tags: string[];
-  /** Quem registrou a venda — o vendedor dela. */
   created_by?: string | null;
+  /** O vendedor da venda (por padrão, quem registrou). */
+  vendedor_user_id?: string | null;
+  /** Só `confirmada` é receita. Ausente = confirmada. */
+  status?: string;
 }
 
 /** O negócio dono de uma venda registrada (funil, tags e título vêm dele). */
@@ -233,6 +237,7 @@ export function montarPainelDeVendas(entrada: {
   const todas: VendaDoPeriodo[] = [];
   for (const v of entrada.vendasRegistradas ?? []) {
     if (v.data < janela.de || v.data > janela.ate) continue;
+    if (v.status && v.status !== "confirmada") continue;
     const negocio = v.lead_id ? entrada.negociosDasVendas?.get(v.lead_id) : undefined;
     const centavos = centavosNaMoeda(v.valor_cents, v.currency);
     todas.push({
@@ -245,7 +250,7 @@ export function montarPainelDeVendas(entrada: {
       tags: unirTags(v.tags, negocio?.tags),
       centavos,
       dia: v.data,
-      vendedor_user_id: v.created_by ?? null,
+      vendedor_user_id: v.vendedor_user_id ?? v.created_by ?? null,
     });
   }
   for (const n of entrada.negocios) {

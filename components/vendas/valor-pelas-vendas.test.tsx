@@ -29,7 +29,8 @@ const estado = vi.hoisted(() => ({
 vi.mock("@/hooks/vendas/useVendasRegistradas", () => ({
   useVendasDoNegocio: () => ({ data: estado.vendas }),
   useRegistrarVenda: () => ({ mutateAsync: async () => ({}), isPending: false }),
-  useApagarVenda: () => ({ mutate: () => {}, isPending: false }),
+  useCancelarVenda: () => ({ mutate: () => {}, isPending: false }),
+  useConfirmarVenda: () => ({ mutate: () => {}, isPending: false }),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ({ currency: "BRL", country: "BR", orgId: "org-1", role: estado.papel }),

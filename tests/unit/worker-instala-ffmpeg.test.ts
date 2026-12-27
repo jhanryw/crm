@@ -58,7 +58,7 @@ describe("a imagem do worker traz o ffmpeg que o follow-up usa (#5990)", () => {
   it("o `apk add` vem ACIMA das camadas caras — senão toda mudança de código o refaz", () => {
     const linhas = readFileSync(path.join(RAIZ, "Dockerfile.worker"), "utf8").split("\n");
     const ffmpeg = posicao(linhas, /^RUN\s+apk\s+add\b.*\bffmpeg\b/);
-    const dependencias = posicao(linhas, /^RUN\s+pnpm\s+install\b/);
+    const dependencias = posicao(linhas, /^RUN\s+(--mount=\S+\s+)*pnpm\s+install\b/);
     const codigo = posicao(linhas, /^COPY\s+\.\s+\.\s*$/);
     expect(ffmpeg, "o ffmpeg sumiu do Dockerfile.worker").toBeGreaterThanOrEqual(0);
     expect(dependencias).toBeGreaterThanOrEqual(0);

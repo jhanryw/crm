@@ -1144,6 +1144,15 @@ export const NAV_CATALOG = [
     sidebar: true,
   },
   {
+    href: "/app/ads/meta/resultados",
+    label: "Resultados de marketing",
+    description: "Investimento na Meta cruzado com leads, vendas e faturamento.",
+    icon: "Megaphone",
+    group: "analise",
+    section: "Os números do período",
+    minRole: "manager",
+  },
+  {
     href: "/app/ads/google",
     label: "Google Ads",
     description: "Resultados dos negócios atribuídos ao Google Ads e desempenho da conta de anúncios.",

@@ -116,7 +116,7 @@ Ao finalizar um epic:
 6. CI deve passar antes de merge. Obrigatórios: `verify`, `invariants` (isolamento RLS),
    `build-and-size`, `e2e` e `imagens-ok`.
 
-   O `imagens-ok` (em `.github/workflows/publish-image.yml`) constrói as três imagens que o
+   O `imagens-ok` (em `.github/workflows-arquivados/publish-image.yml`) constrói as três imagens que o
    self-hoster instala, roda em PR e **bloqueia** desde 2026-08-13.
 
    Verde no `e2e` **não** é "jornada provada": ele mesmo imprime, no resumo, quais specs não
@@ -124,7 +124,7 @@ Ao finalizar um epic:
    fora era `vps-fresh-onboarding`, a instalação do zero, e desde o PR #983 essa roda no CI:
 
    ```bash
-   git show origin/main:.github/workflows/e2e.yml | grep -A4 'FORA_DO_CI:'
+   git show origin/main:.github/workflows-arquivados/e2e.yml | grep -A4 'FORA_DO_CI:'
    ```
 
    E mesmo a jornada que TEM gate continua devendo a prova pela tela quando você mexe nela

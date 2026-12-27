@@ -26,6 +26,7 @@ import type { Role } from "@/lib/auth/types";
 import { rankDoPapel, ROLE_RANK } from "@/lib/auth/types";
 import { logger } from "@/lib/logger";
 import { ehOperante } from "@/lib/organizacao/operante";
+import { areasDasLinhas, type AreaId } from "@/lib/areas/catalogo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export interface McpAuthResult {
@@ -41,6 +42,8 @@ export interface McpAuthResult {
    * (decisão do dono, 30/09). Ausente = empresa opera.
    */
   orgSuspensa?: true;
+  /** Módulos desligados para a empresa do token (Qarvon). Ausente = nenhum. */
+  areasDesligadas?: AreaId[];
 }
 
 /**
@@ -177,6 +180,8 @@ export interface ResolvedApiToken {
   createdBy: string | null;
   /** Ver `McpAuthResult.orgSuspensa`. Só aparece com `permiteOrgSuspensa`. */
   orgSuspensa?: true;
+  /** Módulos desligados para a empresa do token (Qarvon). Ausente = nenhum. */
+  areasDesligadas?: AreaId[];
 }
 
 /** Escopo da chave de integração (`lib/tenants/api-key.ts`). A tela de tokens não o aceita. */
@@ -273,7 +278,7 @@ export async function resolveApiToken(
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("api_tokens")
-    .select("id, organization_id, scopes, revoked_at, expires_at, created_by, organizations!inner(status)")
+    .select("id, organization_id, scopes, revoked_at, expires_at, created_by, organizations!inner(status, organization_modules(modulo, estado))")
     .eq("token_hash", hashLiteral)
     .maybeSingle();
 
@@ -329,7 +334,13 @@ export async function resolveApiToken(
       if (updErr) console.error("[mcp.auth] last_used_at update failed", updErr.message);
     });
 
+  // Vem na mesma leitura do token: nenhuma consulta a mais por chamada.
+  const areasDesligadas = areasDasLinhas(
+    (orgDoToken as { organization_modules?: unknown } | null | undefined)?.organization_modules,
+  );
+
   return {
+    ...(areasDesligadas.length ? { areasDesligadas } : {}),
     id: data.id,
     organizationId: data.organization_id,
     scopes,
@@ -406,6 +417,7 @@ export async function validateBearerToken(
     apiTokenId: resolved.id,
     scopes: resolved.scopes,
     ...(resolved.orgSuspensa ? { orgSuspensa: true as const } : {}),
+    ...(resolved.areasDesligadas ? { areasDesligadas: resolved.areasDesligadas } : {}),
   };
 }
 

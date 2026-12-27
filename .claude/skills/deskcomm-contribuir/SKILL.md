@@ -156,7 +156,7 @@ local inteira, na ordem, com o que precisa instalado: `references/receita-e2e-lo
 Docker ou sem tempo: mande o que conseguiu provar (unit + o que testou na mão, passo a passo) e
 diga que a prova de tela ficou com o mantenedor — é o combinado público, não uma falha.
 
-Spec nova entra em `SPECS_PARTE_N` do `.github/workflows/e2e.yml` (ou em `FORA_DO_CI` com o
+Spec nova entra em `SPECS_PARTE_N` do `.github/workflows-arquivados/e2e.yml` (ou em `FORA_DO_CI` com o
 motivo escrito); o teste `tests/unit/e2e-cobertura-completa.test.ts` reprova spec órfã.
 
 ### Se o caminho passa por um agente de IA, meça o par

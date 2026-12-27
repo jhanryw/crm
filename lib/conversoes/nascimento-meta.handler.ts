@@ -2,6 +2,7 @@
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { ativacaoLeadMeta, leadNasceuAposAtivacao } from "@/lib/conversoes/ativacao-lead-meta";
 import { lerProvaMetaLeadSubmitted } from "@/lib/leads/prova-meta-lead-submitted";
+import { recusouMarketing } from "@/lib/campanhas/elegibilidade";
 import { lerCredencial } from "@/lib/plataformas-de-anuncio/credenciais";
 import { transporteDe } from "@/lib/plataformas-de-anuncio/registry";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -107,7 +108,7 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 
     const { data: contato, error: contactError } = await admin
       .from("contacts")
-      .select("phone_number")
+      .select("phone_number,consent")
       .eq("organization_id", row.organization_id)
       .eq("id", lead.contact_id)
       .maybeSingle();
@@ -144,6 +145,9 @@ async function handle(row: EventRow): Promise<HandlerResult> {
         reason ?? undefined,
       );
     };
+
+    if (recusouMarketing(contato?.consent))
+      return await concluir("skipped", "contato_recusou_marketing", null);
 
     const credencial = await lerCredencial(admin, row.organization_id, "meta_ads", {
       exigirAcaoDeVenda: false,

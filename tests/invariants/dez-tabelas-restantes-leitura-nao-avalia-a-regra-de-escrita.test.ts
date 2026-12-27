@@ -278,7 +278,7 @@ describe("as dez tabelas da #5422 — um comando por policy, sem ALL", () => {
         select coalesce(string_agg(cmd || ':' || policyname, ',' order by cmd, policyname), '')
           from pg_policies
          where schemaname = 'public' and tablename = '${tabela}'
-           and permissive = 'RESTRICTIVE';
+           and permissive = 'RESTRICTIVE' and policyname <> 'qarvon_area'; -- módulo desligado (9903)
       `);
       expect(restritivas).toBe(
         "DELETE:support_write_delete,INSERT:support_write_insert,UPDATE:support_write_update",

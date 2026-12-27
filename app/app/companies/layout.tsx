@@ -1,3 +1,4 @@
+import { exigirArea } from "@/lib/areas/guarda";
 import { notFound } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -20,5 +21,6 @@ export default async function Layout({ children }: { children: React.ReactNode }
   // resolveu a mesma organização, e esta chamada não paga outra leitura.
   const activeOrg = await resolveActiveOrg(await requireAuth());
   if (!(await moduloLigado(createAdminClient(), "crm_b2b", activeOrg?.orgId))) notFound();
+  await exigirArea("contatos");
   return children;
 }

@@ -1,3 +1,4 @@
+import { exigirArea } from "@/lib/areas/guarda";
 import { notFound } from "next/navigation";
 
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -10,5 +11,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 export default async function Layout({ children }: { children: React.ReactNode }) {
   if (!(await moduloLigado(createAdminClient(), "cold_call"))) notFound();
+  await exigirArea("campanhas");
   return children;
 }

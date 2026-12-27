@@ -134,6 +134,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   }
 
   // Autenticação fail-closed — regras e o porquê em lib/waha/webhook-auth.ts.
+  // O token diz de quem é a entrega; o corpo não pode falar por outra sessão.
+  if (typeof roteado.session === "string" && roteado.session && roteado.session !== session.waha_session_name) {
+    logger.warn("[waha.webhook] sessão do corpo não confere com a do token", { request_id: requestId });
+    return fail("not_found", "unknown webhook token", 404, { requestId });
+  }
+
   const sigHeader = req.headers.get("x-webhook-hmac") ?? req.headers.get("X-Webhook-Hmac");
   const sessionSecret = lida.valor?.segredo ?? null;
 

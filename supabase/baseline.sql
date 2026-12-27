@@ -100133,6 +100133,786 @@ begin
 end $$;
 revoke execute on function public.fn_organizacao_da_linha_so_pelo_servidor() from public, anon, authenticated, service_role;
 
+-- ---- Qarvon: organização parada não alcança os próprios dados direto no banco (migration 9900) ----
+-- Espelho de supabase/migrations/20261227000000_9900_qarvon_org_parada_sem_acesso_direto.sql.
+-- Antes, suspender só barrava as telas, as rotas e os workers: com o token da
+-- sessão, PostgREST, RPC, Realtime e Storage continuavam abertos ao membro.
+-- Platform admin não é afetado; reativar devolve o acesso na hora (nada é apagado).
+
+-- Organizações em que a pessoa tem vínculo vivo, operando ou não. Só serve para
+-- ela enxergar o PRÓPRIO cadastro da empresa (a tela de conta suspensa depende disso).
+create or replace function public.fn_orgs_do_vinculo_da_sessao()
+returns setof uuid language sql stable security definer set search_path = public as $f$
+ select organization_id from public.user_organizations where user_id=auth.uid() and revoked_at is null;
+$f$;
+
+-- As paradas entre elas. Vazio para platform admin e para quem não tem sessão.
+create or replace function public.fn_orgs_paradas_da_sessao()
+returns uuid[] language sql stable security definer set search_path = public as $f$
+ select coalesce(array_agg(o.id), '{}'::uuid[])
+   from public.user_organizations u
+   join public.organizations o on o.id = u.organization_id
+  where u.user_id = auth.uid() and u.revoked_at is null
+    and o.status is distinct from 'active'
+    and not public.fn_is_platform_admin();
+$f$;
+
+create or replace function public.fn_user_org_ids()
+returns setof uuid language sql stable security definer set search_path = public as $f$
+ select u.organization_id from public.user_organizations u
+  where u.user_id=auth.uid() and u.revoked_at is null
+    and not (u.organization_id = any (public.fn_orgs_paradas_da_sessao()))
+ union select (s->>'organization_id')::uuid from (select public.fn_support_context() s) c where s->>'status'='active';
+$f$;
+
+create or replace function public.fn_user_role_in_org(p_org uuid)
+returns text language sql stable security definer set search_path = public as $f$
+ with context as materialized (select public.fn_support_context() s)
+ select case when s->>'status'='active' and (s->>'organization_id')::uuid=p_org
+ then case when s->>'access_mode'='full' then 'admin' else 'viewer' end
+ else (select role from public.user_organizations
+        where user_id=auth.uid() and organization_id=p_org and revoked_at is null
+          and not (organization_id = any (public.fn_orgs_paradas_da_sessao()))
+        limit 1) end
+ from context;
+$f$;
+
+revoke all on function public.fn_orgs_do_vinculo_da_sessao(), public.fn_orgs_paradas_da_sessao() from public, anon;
+grant execute on function public.fn_orgs_do_vinculo_da_sessao(), public.fn_orgs_paradas_da_sessao() to authenticated, service_role;
+
+-- LGPD não para com a suspensão: o admin da empresa parada segue podendo anonimizar.
+create or replace function public.fn_admin_de_org_parada(p_org uuid)
+returns boolean language sql stable security definer set search_path = public as $f$
+ select p_org = any (public.fn_orgs_paradas_da_sessao()) and exists(
+   select 1 from public.user_organizations
+    where user_id=auth.uid() and organization_id=p_org and revoked_at is null and role='admin');
+$f$;
+revoke all on function public.fn_admin_de_org_parada(uuid) from public, anon;
+grant execute on function public.fn_admin_de_org_parada(uuid) to authenticated, service_role;
+
+create or replace function public.fn_lgpd_anonymize_contact(p_organization_id uuid,p_contact_id uuid)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare c public.contacts; support jsonb; v_quando timestamptz;
+begin
+ support:=public.fn_support_context();
+ if auth.uid() is null or not public.fn_support_write_allowed(p_organization_id)
+  or not ((public.fn_role_at_least(p_organization_id,'admin') or public.fn_admin_de_org_parada(p_organization_id)) or (support is null and exists(
+   select 1 from public.platform_admins pa where pa.user_id=auth.uid() and pa.revoked_at is null and pa.scope='full'))) then
+  raise exception 'contact_anonymize_forbidden' using errcode='42501';
+ end if;
+ if not public.fn_session_mfa_proven() then raise exception 'contact_anonymize_mfa_required' using errcode='42501';end if;
+ if not (public.fn_role_at_least(p_organization_id,'admin') or public.fn_admin_de_org_parada(p_organization_id))
+  and coalesce(auth.jwt()->>'aal','aal1')<>'aal2'
+  and exists(select 1 from auth.mfa_factors where user_id=auth.uid() and factor_type='totp' and status='verified') then
+  raise exception 'contact_anonymize_mfa_required' using errcode='42501';
+ end if;
+ perform public.fn_service_lock(p_organization_id,p_contact_id);
+ select * into c from public.contacts where organization_id=p_organization_id and id=p_contact_id for update;
+ if not found then raise exception 'contact_not_found' using errcode='P0002';end if;
+ if c.is_anonymized then return jsonb_build_object('already_anonymized',true,'anonymized_at',c.anonymized_at);end if;
+ -- issue #1504 — a redação em si é da função ÚNICA. Este caminho (o botão) e o
+ -- pedido formal passam por aqui; o portão acima é quem decide QUEM pode
+ -- anonimizar, e nada é escrito por conta próprio neste corpo.
+ perform public.fn_lgpd_cascade_redact_contact(p_organization_id,p_contact_id,null);
+ select anonymized_at into v_quando
+   from public.contacts where organization_id=p_organization_id and id=p_contact_id;
+ return jsonb_build_object('already_anonymized',false,'anonymized_at',v_quando);
+end;$$;
+
+drop policy if exists "orgs_select" on public.organizations;
+create policy "orgs_select" on public.organizations for select using (
+  id in (select public.fn_user_org_ids())
+  or id in (select public.fn_orgs_do_vinculo_da_sessao())
+  or public.fn_is_platform_admin()
+);
+
+-- Toda policy de tabela da empresa passa por fn_user_org_ids/fn_user_role_in_org
+-- (ou por um escopo que as chama); policy nova deve fazer o mesmo. Cobrado em
+-- tests/invariants/qarvon-org-suspensa-sem-acesso-direto.test.ts.
+
+-- ---- Qarvon: limite de números WhatsApp por empresa e bloqueio pela plataforma (migration 9901) ----
+-- Espelho de supabase/migrations/20261227010000_9901_qarvon_limite_e_bloqueio_de_conexao.sql.
+do $f$
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema='public' and table_name='organizations' and column_name='limite_conexoes_whatsapp') then
+    alter table public.organizations add column limite_conexoes_whatsapp integer not null default 1
+      constraint organizations_limite_conexoes_whatsapp_check check (limite_conexoes_whatsapp between 0 and 100);
+    -- Quem já tem mais de um número continua com o que tem.
+    update public.organizations o set limite_conexoes_whatsapp = least(100, c.n)
+      from (select organization_id, count(*)::int n from public.channel_sessions
+             where provider = 'waha' and archived_at is null group by organization_id) c
+     where c.organization_id = o.id and c.n > 1;
+  end if;
+end $f$;
+
+comment on column public.organizations.limite_conexoes_whatsapp is
+  'Quantos números WhatsApp por QR Code (WAHA) a empresa pode ter. Só o superadministrador muda.';
+
+alter table public.channel_sessions add column if not exists bloqueada_pela_plataforma_em timestamptz;
+comment on column public.channel_sessions.bloqueada_pela_plataforma_em is
+  'Pausa ou desativação administrativa: enquanto preenchida, a empresa não religa nem reconecta.';
+
+-- O limite e o bloqueio são só do servidor, mesmo para quem escreve na tabela pela sessão.
+create or replace function public.fn_guarda_da_empresa_whatsapp()
+returns trigger language plpgsql security invoker set search_path = public as $f$
+begin
+  if current_user in ('authenticated','anon')
+     and new.limite_conexoes_whatsapp is distinct from old.limite_conexoes_whatsapp then
+    raise exception 'limite_de_conexoes_so_pelo_servidor' using errcode='42501';
+  end if;
+  return new;
+end $f$;
+revoke execute on function public.fn_guarda_da_empresa_whatsapp() from public, anon;
+
+drop trigger if exists trg_guarda_da_empresa_whatsapp on public.organizations;
+create trigger trg_guarda_da_empresa_whatsapp before update on public.organizations
+  for each row execute function public.fn_guarda_da_empresa_whatsapp();
+
+create or replace function public.fn_guarda_da_conexao_whatsapp()
+returns trigger language plpgsql security definer set search_path = public as $f$
+declare v_limite integer;
+begin
+  -- Pedido de usuário logado (tela, API ou PostgREST), inclusive dentro de RPC.
+  if auth.uid() is not null and (
+       (tg_op = 'INSERT' and new.bloqueada_pela_plataforma_em is not null)
+    or (tg_op = 'UPDATE' and new.bloqueada_pela_plataforma_em is distinct from old.bloqueada_pela_plataforma_em)
+  ) then
+    raise exception 'conexao_bloqueada_pela_plataforma' using errcode='42501';
+  end if;
+
+  if tg_op = 'UPDATE' and old.bloqueada_pela_plataforma_em is not null
+     and new.bloqueada_pela_plataforma_em is not null
+     and (coalesce(new.metadata->>'disabled','false') <> 'true'
+          -- Só pedido de usuário: webhook e cron precisam poder gravar o estado real.
+          or (auth.uid() is not null and new.status = 'STARTING' and old.status is distinct from 'STARTING')
+          or (old.archived_at is not null and new.archived_at is null)) then
+    raise exception 'conexao_bloqueada_pela_plataforma' using errcode='42501';
+  end if;
+
+  if auth.uid() is not null and new.provider = 'waha' and new.archived_at is null
+     and (tg_op = 'INSERT' or old.archived_at is not null or old.provider is distinct from 'waha'
+          or old.organization_id is distinct from new.organization_id) then
+    perform pg_advisory_xact_lock(hashtextextended(new.organization_id::text, 2281));
+    select limite_conexoes_whatsapp into v_limite from public.organizations where id = new.organization_id;
+    if (select count(*) from public.channel_sessions
+          where organization_id = new.organization_id and provider = 'waha'
+            and archived_at is null and id is distinct from new.id) >= v_limite then
+      raise exception 'limite_do_plano:canais:%', v_limite using errcode='PT402';
+    end if;
+  end if;
+  return new;
+end $f$;
+revoke execute on function public.fn_guarda_da_conexao_whatsapp() from public, anon, authenticated;
+
+drop trigger if exists trg_guarda_da_conexao_whatsapp on public.channel_sessions;
+create trigger trg_guarda_da_conexao_whatsapp before insert or update on public.channel_sessions
+  for each row execute function public.fn_guarda_da_conexao_whatsapp();
+
+-- ---- Qarvon: ciclo da venda (migration 9902) ----
+-- manifest: Qarvon — ciclo de vida da venda: `vendas_registradas` ganha status (pendente, confirmada, cancelada), vendedor, origem, campanha, produto, recorrência e dados do cancelamento; histórico append-only em `vendas_registradas_historico`; cancelada sai do valor do negócio; `fn_qarvon_indicadores` calcula os indicadores comerciais. Só a venda confirmada é receita. Vendas existentes viram confirmadas. Idempotente; espelho no `supabase/baseline.sql`.
+
+alter table public.vendas_registradas
+  add column if not exists status text not null default 'confirmada',
+  add column if not exists vendedor_user_id uuid references auth.users(id) on delete set null,
+  add column if not exists origem text,
+  add column if not exists campanha text,
+  add column if not exists produto text,
+  add column if not exists recorrencia text,
+  add column if not exists updated_by uuid references auth.users(id) on delete set null,
+  add column if not exists cancelada_em timestamptz,
+  add column if not exists cancelada_por uuid references auth.users(id) on delete set null,
+  add column if not exists motivo_cancelamento text;
+
+alter table public.vendas_registradas drop constraint if exists vendas_registradas_status_check;
+alter table public.vendas_registradas add constraint vendas_registradas_status_check
+  check (status in ('pendente','confirmada','cancelada'));
+alter table public.vendas_registradas drop constraint if exists vendas_registradas_recorrencia_check;
+alter table public.vendas_registradas add constraint vendas_registradas_recorrencia_check
+  check (recorrencia is null or recorrencia in ('mensal','trimestral','semestral','anual'));
+alter table public.vendas_registradas drop constraint if exists vendas_registradas_textos_curtos;
+alter table public.vendas_registradas add constraint vendas_registradas_textos_curtos check (
+  coalesce(char_length(origem),0) <= 120 and coalesce(char_length(campanha),0) <= 200
+  and coalesce(char_length(produto),0) <= 200 and coalesce(char_length(motivo_cancelamento),0) <= 500);
+
+update public.vendas_registradas set vendedor_user_id = created_by
+ where vendedor_user_id is null and created_by is not null;
+
+create index if not exists idx_vendas_registradas_vendedor
+  on public.vendas_registradas (organization_id, vendedor_user_id, data desc);
+
+-- Histórico: só campos financeiros. Texto livre fica fora (LGPD).
+create table if not exists public.vendas_registradas_historico (
+  id bigint generated always as identity primary key,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  venda_id uuid not null references public.vendas_registradas(id) on delete cascade,
+  acao text not null,
+  status text not null,
+  valor_cents bigint not null,
+  currency text not null,
+  data date not null,
+  vendedor_user_id uuid,
+  actor_user_id uuid,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_vendas_historico_venda
+  on public.vendas_registradas_historico (organization_id, venda_id, id);
+alter table public.vendas_registradas_historico enable row level security;
+drop policy if exists tenant_isolation_vendas_historico_select on public.vendas_registradas_historico;
+create policy tenant_isolation_vendas_historico_select on public.vendas_registradas_historico
+  for select to authenticated using (
+    (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin());
+revoke all on public.vendas_registradas_historico from public, anon, authenticated, service_role;
+grant select on public.vendas_registradas_historico to authenticated, service_role;
+
+create or replace function public.fn_venda_vendedor_padrao()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.vendedor_user_id := coalesce(new.vendedor_user_id, new.created_by);
+  return new;
+end;
+$$;
+revoke execute on function public.fn_venda_vendedor_padrao() from public, anon, authenticated;
+drop trigger if exists trg_venda_vendedor_padrao on public.vendas_registradas;
+create trigger trg_venda_vendedor_padrao before insert on public.vendas_registradas
+  for each row execute function public.fn_venda_vendedor_padrao();
+
+create or replace function public.fn_venda_historico()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and (new.status, new.valor_cents, new.currency, new.data, new.vendedor_user_id)
+       is not distinct from (old.status, old.valor_cents, old.currency, old.data, old.vendedor_user_id) then
+    return null;
+  end if;
+  insert into public.vendas_registradas_historico
+    (organization_id, venda_id, acao, status, valor_cents, currency, data, vendedor_user_id, actor_user_id)
+  values (new.organization_id, new.id,
+    case when tg_op = 'INSERT' then 'criada'
+         when new.status <> old.status then new.status
+         else 'editada' end,
+    new.status, new.valor_cents, new.currency, new.data, new.vendedor_user_id,
+    coalesce(new.updated_by, new.created_by));
+  return null;
+end;
+$$;
+revoke execute on function public.fn_venda_historico() from public, anon, authenticated;
+drop trigger if exists trg_venda_historico on public.vendas_registradas;
+create trigger trg_venda_historico after insert or update on public.vendas_registradas
+  for each row execute function public.fn_venda_historico();
+
+create or replace function public.fn_valor_do_negocio_pelas_vendas()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_lead  uuid;
+  v_moeda text;
+  v_qtd   integer;
+  v_total bigint;
+begin
+  -- Os negócios afetados: o de antes (UPDATE/DELETE) e o de agora (INSERT/UPDATE),
+  -- em ordem de id: venda que troca de negócio trava os dois sempre na mesma ordem.
+  for v_lead in
+    select distinct x
+      from unnest(array[
+        case when tg_op <> 'INSERT' then old.lead_id end,
+        case when tg_op <> 'DELETE' then new.lead_id end
+      ]) as x
+     where x is not null
+     order by x
+  loop
+    -- A trava vem ANTES da soma: em READ COMMITTED, duas vendas simultâneas no
+    -- mesmo negócio somariam cada uma no seu retrato, e a segunda gravaria um
+    -- total sem a primeira. Com a linha travada, a soma de quem espera já
+    -- enxerga a venda que acabou de entrar.
+    select upper(coalesce(l.currency, o.currency, 'BRL'))
+      into v_moeda
+      from public.crm_leads l
+      join public.organizations o on o.id = l.organization_id
+     where l.id = v_lead
+       for update of l;
+    if not found then
+      continue;
+    end if;
+
+    -- Só a moeda do negócio entra na soma: somar real com dólar seria inventar número.
+    select count(*), coalesce(sum(v.valor_cents) filter (where v.currency = v_moeda), 0)
+      into v_qtd, v_total
+      from public.vendas_registradas v
+     where v.lead_id = v_lead and v.status <> 'cancelada';
+
+    if v_qtd > 0 then
+      -- Primeira venda: guarda o valor digitado antes de trocá-lo pela soma.
+      update public.crm_leads
+         set valor_digitado_cents = case when valor_pelas_vendas then valor_digitado_cents else value_cents end,
+             valor_pelas_vendas = true,
+             value_cents = v_total
+       where id = v_lead
+         and (not valor_pelas_vendas or value_cents is distinct from v_total);
+    else
+      -- A última venda saiu: o valor digitado volta (decisão 2B do doc 396).
+      update public.crm_leads
+         set value_cents = valor_digitado_cents,
+             valor_pelas_vendas = false,
+             valor_digitado_cents = null
+       where id = v_lead
+         and valor_pelas_vendas;
+    end if;
+  end loop;
+  return null;
+end;
+$$;
+revoke execute on function public.fn_valor_do_negocio_pelas_vendas() from public, anon, authenticated;
+
+drop trigger if exists trg_valor_do_negocio_pelas_vendas on public.vendas_registradas;
+create trigger trg_valor_do_negocio_pelas_vendas
+  after insert or update of lead_id, valor_cents, currency, status or delete
+  on public.vendas_registradas
+  for each row execute function public.fn_valor_do_negocio_pelas_vendas();
+
+-- Auto-cura: a reaplicação do bloco 9449 soma também as canceladas; desfaz.
+update public.crm_leads l
+   set value_cents = case when s.vivas > 0 then s.total else l.valor_digitado_cents end,
+       valor_pelas_vendas = s.vivas > 0,
+       valor_digitado_cents = case when s.vivas > 0 then l.valor_digitado_cents else null end
+  from (
+    select v.lead_id,
+           count(*) filter (where v.status <> 'cancelada') as vivas,
+           coalesce(sum(v.valor_cents) filter (where v.status <> 'cancelada'
+             and v.currency = upper(coalesce(l2.currency, o.currency, 'BRL'))), 0) as total
+      from public.vendas_registradas v
+      join public.crm_leads l2 on l2.id = v.lead_id
+      join public.organizations o on o.id = l2.organization_id
+     group by v.lead_id
+    having bool_or(v.status = 'cancelada')
+  ) s
+ where l.id = s.lead_id and l.valor_pelas_vendas;
+
+create or replace function public.fn_vendas_do_contato_anonimizado()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.is_anonymized and not coalesce(old.is_anonymized, false) then
+    update public.vendas_registradas
+       set observacao = null, tags = '{}', produto = null, motivo_cancelamento = null, updated_at = now()
+     where organization_id = new.organization_id and contact_id = new.id;
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function public.fn_vendas_do_contato_anonimizado() from public, anon, authenticated;
+
+-- Indicadores comerciais. Fonte de verdade da receita: venda CONFIRMADA; negócio
+-- ganho sem NENHUM registro de venda entra pelo valor do card (mesma régua do
+-- painel). Negócio com venda pendente ou cancelada nunca conta pelo card.
+create or replace function public.fn_qarvon_indicadores(
+  p_org uuid, p_from timestamptz, p_to timestamptz, p_de date, p_ate date, p_vendedor uuid default null)
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+with org as (
+  select upper(coalesce(currency, 'BRL')) as moeda from organizations where id = p_org
+), negocios as (
+  select l.* from crm_leads l
+   where l.organization_id = p_org and l.nao_comercial_em is null
+     and (p_vendedor is null or l.owner_user_id = p_vendedor)
+), ganhos as (
+  select * from negocios where status = 'won' and closed_at >= p_from and closed_at < p_to
+), perdidos as (
+  select * from negocios where status = 'lost' and closed_at >= p_from and closed_at < p_to
+     and coalesce(trim(lost_reason), '') <> 'moved_to_another_pipeline'
+), vendas as (
+  select v.* from vendas_registradas v
+   where v.organization_id = p_org and v.data between p_de and p_ate
+     and (p_vendedor is null or v.vendedor_user_id = p_vendedor)
+), receita as (
+  select v.valor_cents, v.currency, v.campanha from vendas v where v.status = 'confirmada'
+  union all
+  select coalesce(g.value_cents, 0), coalesce(upper(g.currency), (select moeda from org)), null
+    from ganhos g
+   where not exists (select 1 from vendas_registradas x where x.organization_id = p_org and x.lead_id = g.id)
+)
+select jsonb_build_object(
+  'moeda', (select moeda from org),
+  'leads_recebidos', (select count(*) from negocios where created_at >= p_from and created_at < p_to),
+  'contatos_atendidos', (select count(distinct m.contact_id) from messages m
+      where m.organization_id = p_org and m.direction = 'outbound'
+        and not exists (select 1 from contacts c where c.id = m.contact_id and c.is_personal)
+        and m.created_at >= p_from and m.created_at < p_to
+        and (p_vendedor is null or m.sent_by_user_id = p_vendedor)),
+  'oportunidades_abertas', (select count(*) from negocios where status = 'open'),
+  'valor_em_oportunidades_cents', (select coalesce(sum(value_cents), 0) from negocios
+      where status = 'open' and coalesce(upper(currency), (select moeda from org)) = (select moeda from org)),
+  'oportunidades_ganhas', (select count(*) from ganhos),
+  'oportunidades_perdidas', (select count(*) from perdidos),
+  'taxa_de_conversao', (select case when g + p > 0 then round(g::numeric / (g + p), 4) end
+      from (select (select count(*) from ganhos) g, (select count(*) from perdidos) p) t),
+  'vendas_confirmadas', (select count(*) from receita),
+  'receita_confirmada_cents', (select coalesce(sum(valor_cents), 0) from receita where currency = (select moeda from org)),
+  'ticket_medio_cents', (select round(avg(valor_cents)) from receita
+      where currency = (select moeda from org) and valor_cents > 0),
+  'vendas_pendentes', (select count(*) from vendas where status = 'pendente'),
+  'valor_pendente_cents', (select coalesce(sum(valor_cents), 0) from vendas
+      where status = 'pendente' and currency = (select moeda from org)),
+  'vendas_canceladas', (select count(*) from vendas where status = 'cancelada'),
+  'valor_cancelado_cents', (select coalesce(sum(valor_cents), 0) from vendas
+      where status = 'cancelada' and currency = (select moeda from org)),
+  'tempo_medio_de_atendimento_segundos', (select round(avg(extract(epoch from service_closed_at - service_started_at)))
+      from conversations c where c.organization_id = p_org
+        and c.service_closed_at >= p_from and c.service_closed_at < p_to
+        and c.service_closed_at >= c.service_started_at
+        and (p_vendedor is null or c.assigned_to_user_id = p_vendedor)),
+  'motivos_de_perda', (select coalesce(jsonb_agg(jsonb_build_object('motivo', motivo, 'total', total)
+        order by total desc, motivo), '[]') from (
+      select coalesce(nullif(trim(lost_reason), ''), 'sem motivo') motivo, count(*) total from perdidos group by 1) m),
+  'receita_por_campanha', (select coalesce(jsonb_agg(jsonb_build_object('campanha', campanha, 'vendas', n, 'receita_cents', total)
+        order by total desc, campanha), '[]') from (
+      select campanha, count(*) n, sum(valor_cents) total from receita
+       where campanha is not null and currency = (select moeda from org) group by 1) c),
+  'etapas', (select coalesce(jsonb_agg(jsonb_build_object(
+        'pipeline_id', pipeline_id, 'pipeline', pipeline, 'etapa_id', id, 'etapa', name,
+        'oportunidades', n, 'valor_cents', valor, 'dias_medios_na_etapa', dias)
+        order by pipeline, position), '[]') from (
+      select s.id, s.name, s.position, s.pipeline_id, f.name pipeline, count(l.id) n,
+             coalesce(sum(l.value_cents) filter (where coalesce(upper(l.currency), (select moeda from org)) = (select moeda from org)), 0) valor,
+             round((avg(extract(epoch from now() - coalesce(l.stage_changed_at, l.created_at))) / 86400)::numeric, 1) dias
+        from crm_stages s
+        join crm_pipelines f on f.id = s.pipeline_id and f.organization_id = p_org
+        left join negocios l on l.stage_id = s.id and l.status = 'open'
+       where s.organization_id = p_org and not s.is_archived
+       group by s.id, f.name) e)
+)
+$$;
+revoke all on function public.fn_qarvon_indicadores(uuid,timestamptz,timestamptz,date,date,uuid) from public, anon, authenticated;
+grant execute on function public.fn_qarvon_indicadores(uuid,timestamptz,timestamptz,date,date,uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- Qarvon: módulo desligado fecha o acesso direto (migration 9903) ----
+create or replace function public.fn_qarvon_orgs_sem_area(p_area text)
+returns uuid[] language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(array_agg(m.organization_id), '{}'::uuid[])
+    from public.organization_modules m
+   where m.modulo = 'area_' || p_area
+     and m.estado = 'desligado'
+     and m.organization_id in (select public.fn_user_org_ids());
+$$;
+revoke execute on function public.fn_qarvon_orgs_sem_area(text) from public, anon;
+grant execute on function public.fn_qarvon_orgs_sem_area(text) to authenticated, service_role;
+
+do $qarvon$
+declare
+  r record;
+  sem text;
+begin
+  for r in
+    select area, tabela from (values
+      ('atendimento', array['conversations','messages']),
+      ('pipeline', array['crm_leads','crm_pipelines','crm_stages','crm_lead_links','crm_lead_scores','crm_lead_risk_states','crm_lead_attachments']),
+      ('vendas', array['vendas_registradas','vendas_registradas_historico']),
+      ('financeiro', array['financial_accounts','financial_entries','recurring_entries']),
+      ('agenda', array['calendar_appointments','calendar_event_types','calendar_resources','calendar_locations','calendar_waitlist','calendar_external_events','calendar_availability_exceptions']),
+      ('propostas', array['crm_proposals','crm_proposal_items','proposal_templates']),
+      ('automacoes', array['automation_rules','automation_rule_runs','webhook_sources']),
+      ('google_ads', array['google_ads_purchase_destinations','google_ads_reporting_accounts']),
+      ('campanhas', array['campaigns','campaign_recipients','campaign_templates','campaign_channel_sessions','prospecting_campaigns']),
+      ('ligacoes', array['voice_calls','org_voice_calls','voip_trunk_settings']),
+      ('ia', array['ai_agents','ai_agent_versions','ai_knowledge_sources','ai_knowledge_versions','ai_chunks','ai_faq_items','ai_reply_drafts']),
+      ('tarefas', array['crm_tasks'])
+    ) as m(area, tabelas), unnest(m.tabelas) as tabela
+  loop
+    if not exists (select 1 from information_schema.columns
+                    where table_schema = 'public' and table_name = r.tabela and column_name = 'organization_id') then
+      continue;
+    end if;
+    execute format('drop policy if exists qarvon_area on public.%I', r.tabela);
+    execute format(
+      'create policy qarvon_area on public.%I as restrictive for all to authenticated '
+      'using (organization_id is null or not (organization_id = any ((select public.fn_qarvon_orgs_sem_area(%L))::uuid[])))',
+      r.tabela, r.area);
+  end loop;
+
+  -- Contatos e empresas: outras áreas LEEM; só a escrita fecha.
+  sem := 'not (organization_id = any ((select public.fn_qarvon_orgs_sem_area(''contatos''))::uuid[]))';
+  for r in select t as tabela from unnest(array['contacts','companies']) as t loop
+    if to_regclass('public.' || r.tabela) is null then continue; end if;
+    execute format('drop policy if exists qarvon_area_ins on public.%I', r.tabela);
+    execute format('drop policy if exists qarvon_area_upd on public.%I', r.tabela);
+    execute format('drop policy if exists qarvon_area_del on public.%I', r.tabela);
+    execute format('create policy qarvon_area_ins on public.%I as restrictive for insert to authenticated with check (%s)', r.tabela, sem);
+    execute format('create policy qarvon_area_upd on public.%I as restrictive for update to authenticated using (%s)', r.tabela, sem);
+    execute format('create policy qarvon_area_del on public.%I as restrictive for delete to authenticated using (%s)', r.tabela, sem);
+  end loop;
+end
+$qarvon$;
+
+notify pgrst, 'reload schema';
+
+
+-- ---- Qarvon: resultados de marketing e atribuição (migration 9904) ----
+create table if not exists public.ads_metricas_diarias (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  platform text not null default 'meta_ads' check (platform in ('meta_ads')),
+  account_id text not null,
+  ad_id text not null,
+  data date not null,
+  ad_name text,
+  adset_id text,
+  adset_name text,
+  campaign_id text,
+  campaign_name text,
+  currency text not null,
+  spend_cents bigint not null default 0,
+  impressions bigint not null default 0,
+  clicks bigint not null default 0,
+  link_clicks bigint not null default 0,
+  results numeric not null default 0,
+  conversations numeric not null default 0,
+  synced_at timestamptz not null default now(),
+  primary key (organization_id, platform, ad_id, data)
+);
+create index if not exists idx_ads_metricas_periodo on public.ads_metricas_diarias (organization_id, data);
+
+create table if not exists public.ads_sincronizacoes (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  account_id text not null,
+  sincronizado_ate date,
+  ultima_tentativa_em timestamptz,
+  ultimo_sucesso_em timestamptz,
+  proxima_tentativa_em timestamptz,
+  ultimo_erro text,
+  primary key (organization_id, account_id)
+);
+
+create table if not exists public.atribuicoes_de_marketing (
+  id bigint generated always as identity primary key,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id) on delete cascade,
+  canal text not null check (canal in ('meta_ads','google_ads','site','indicacao','organico','outro')),
+  confianca text not null check (confianca in ('confirmada','inferida','manual')),
+  ad_id text,
+  campanha_ref text,
+  campanha_nome text,
+  observacao text,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_atribuicoes_contato on public.atribuicoes_de_marketing (organization_id, contact_id, id desc);
+
+alter table public.ads_metricas_diarias enable row level security;
+alter table public.ads_sincronizacoes enable row level security;
+alter table public.atribuicoes_de_marketing enable row level security;
+revoke all on public.ads_metricas_diarias, public.ads_sincronizacoes, public.atribuicoes_de_marketing from anon, authenticated;
+grant select, insert, update, delete on public.ads_metricas_diarias, public.ads_sincronizacoes to service_role;
+revoke update, delete, truncate on public.atribuicoes_de_marketing from service_role;
+grant select, insert on public.atribuicoes_de_marketing to service_role;
+
+-- Uma regra só para o que o carimbo do contato prova.
+create or replace function public.fn_qarvon_classificar_origem(m jsonb)
+returns table (canal text, confianca text, ad_id text, campanha_ref text, campanha_nome text)
+language sql immutable set search_path = public, pg_temp as $$
+  with base as (
+    select coalesce(m->>'ad_platform', '') as plataforma,
+           lower(coalesce(m->>'utm_source', '')) as fonte,
+           coalesce(nullif(m->>'ad_id', ''), nullif(m->>'google_ad_id', ''), nullif(m->>'ad_source_id', '')) as anuncio,
+           coalesce(nullif(m->>'campaign_id', ''), nullif(m->>'google_campaign_id', '')) as camp_id,
+           coalesce(nullif(m->>'utm_campaign', ''), nullif(m->>'campaign_name', '')) as camp_nome
+  )
+  select case
+           when plataforma in ('meta_ads','google_ads') then plataforma
+           when fonte in ('facebook','fb','instagram','ig','meta') then 'meta_ads'
+           when fonte = 'google' then 'google_ads'
+           else 'site'
+         end,
+         case
+           when m->>'origem_inferida_por' = 'horario' then 'inferida'
+           when plataforma in ('meta_ads','google_ads') then 'confirmada'
+           else 'inferida'
+         end,
+         anuncio, coalesce(camp_id, camp_nome), camp_nome
+    from base
+   where plataforma <> '' or fonte <> '' or camp_nome is not null
+$$;
+
+create or replace function public.fn_qarvon_historico_de_atribuicao()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into public.atribuicoes_de_marketing (organization_id, contact_id, canal, confianca, ad_id, campanha_ref, campanha_nome)
+  select new.organization_id, new.id, c.canal, c.confianca, c.ad_id, c.campanha_ref, c.campanha_nome
+    from public.fn_qarvon_classificar_origem(new.source_metadata) c
+   where not exists (
+     select 1 from (
+       select h.* from public.atribuicoes_de_marketing h
+        where h.organization_id = new.organization_id and h.contact_id = new.id and h.confianca <> 'manual'
+        order by h.id desc limit 1) u
+      where u.canal = c.canal and u.confianca = c.confianca
+        and u.ad_id is not distinct from c.ad_id and u.campanha_ref is not distinct from c.campanha_ref);
+  return null;
+end $$;
+drop trigger if exists trg_qarvon_historico_de_atribuicao on public.contacts;
+create trigger trg_qarvon_historico_de_atribuicao after insert or update of source_metadata on public.contacts
+  for each row execute function public.fn_qarvon_historico_de_atribuicao();
+
+-- LGPD: anonimizar o contato apaga o texto livre da atribuição.
+create or replace function public.fn_qarvon_redigir_atribuicao()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.atribuicoes_de_marketing set observacao = null
+   where organization_id = new.organization_id and contact_id = new.id and observacao is not null;
+  return null;
+end $$;
+revoke execute on function public.fn_qarvon_redigir_atribuicao() from public, anon, authenticated;
+drop trigger if exists trg_qarvon_redigir_atribuicao on public.contacts;
+create trigger trg_qarvon_redigir_atribuicao after update of is_anonymized on public.contacts
+  for each row when (new.is_anonymized) execute function public.fn_qarvon_redigir_atribuicao();
+
+-- Contatos que já existiam.
+insert into public.atribuicoes_de_marketing (organization_id, contact_id, canal, confianca, ad_id, campanha_ref, campanha_nome)
+select k.organization_id, k.id, c.canal, c.confianca, c.ad_id, c.campanha_ref, c.campanha_nome
+  from public.contacts k, lateral public.fn_qarvon_classificar_origem(k.source_metadata) c
+ where not exists (select 1 from public.atribuicoes_de_marketing h where h.contact_id = k.id);
+
+create or replace function public.fn_qarvon_marketing(
+  p_org uuid, p_from timestamptz, p_to timestamptz, p_de date, p_ate date,
+  p_conta text default null, p_campanha text default null, p_vendedor uuid default null)
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+with org as (
+  select upper(coalesce(currency, 'BRL')) as moeda from organizations where id = p_org
+), anuncios as (
+  select distinct on (ad_id) ad_id, account_id, campaign_id, campaign_name
+    from ads_metricas_diarias where organization_id = p_org order by ad_id, data desc
+), campanhas as (
+  select distinct on (campaign_id) campaign_id, campaign_name, account_id
+    from ads_metricas_diarias where organization_id = p_org and campaign_id is not null order by campaign_id, data desc
+), manual as (
+  select distinct on (contact_id) * from atribuicoes_de_marketing
+   where organization_id = p_org and confianca = 'manual' order by contact_id, id desc
+), origem as (
+  select k.id as contact_id,
+         coalesce(mn.canal, c.canal) as canal,
+         coalesce(mn.confianca, c.confianca) as confianca,
+         case when mn.id is null then c.ad_id end as ad_id,
+         case when mn.id is null then c.campanha_ref else mn.campanha_ref end as ref,
+         case when mn.id is null then c.campanha_nome else mn.campanha_nome end as nome
+    from contacts k
+    left join manual mn on mn.contact_id = k.id
+    left join lateral fn_qarvon_classificar_origem(k.source_metadata) c on true
+   where k.organization_id = p_org and coalesce(mn.canal, c.canal) is not null
+), resolvida as (
+  select o.contact_id, o.canal, o.confianca,
+         coalesce(a.campaign_id, ci.campaign_id, cn.campaign_id) as campaign_id,
+         coalesce(a.campaign_name, ci.campaign_name, cn.campaign_name, o.nome) as campaign_name,
+         coalesce(a.account_id, ci.account_id, cn.account_id) as account_id
+    from origem o
+    left join anuncios a on a.ad_id = o.ad_id
+    left join campanhas ci on ci.campaign_id = o.ref
+    left join lateral (select * from campanhas x where lower(x.campaign_name) = lower(o.nome) limit 1) cn on true
+), metricas as (
+  select * from ads_metricas_diarias
+   where organization_id = p_org and data between p_de and p_ate
+     and (p_conta is null or account_id = p_conta) and (p_campanha is null or campaign_id = p_campanha)
+), leads as (
+  select k.id as contact_id,
+         coalesce(
+           (select l.owner_user_id from crm_leads l where l.organization_id = p_org and l.contact_id = k.id order by l.created_at limit 1),
+           (select cv.assigned_to_user_id from conversations cv where cv.organization_id = p_org and cv.contact_id = k.id
+             and cv.assigned_to_user_id is not null order by cv.created_at limit 1)) as vendedor
+    from contacts k
+   where k.organization_id = p_org and k.created_at >= p_from and k.created_at < p_to
+     and not coalesce(k.is_personal, false)
+     -- Lead é quem conversou ou virou negócio; contato só importado não conta.
+     and (exists (select 1 from conversations cv where cv.organization_id = p_org and cv.contact_id = k.id)
+       or exists (select 1 from crm_leads l where l.organization_id = p_org and l.contact_id = k.id))
+), vendas as (
+  -- Mesma definição de receita dos indicadores (9902): confirmada, ou ganho sem venda registrada.
+  select v.id::text as id, v.contact_id, v.valor_cents, v.currency, v.vendedor_user_id as vendedor
+    from vendas_registradas v
+   where v.organization_id = p_org and v.status = 'confirmada' and v.data between p_de and p_ate
+  union all
+  select g.id::text, g.contact_id, coalesce(g.value_cents, 0), coalesce(upper(g.currency), (select moeda from org)), g.owner_user_id
+    from crm_leads g
+   where g.organization_id = p_org and g.status = 'won' and g.nao_comercial_em is null
+     and g.closed_at >= p_from and g.closed_at < p_to
+     and not exists (select 1 from vendas_registradas x where x.organization_id = p_org and x.lead_id = g.id)
+), filtro_ativo as (
+  select (p_conta is not null or p_campanha is not null) as sim
+), leads_f as (
+  select l.contact_id, l.vendedor, r.canal, r.confianca, r.campaign_id, r.campaign_name, r.account_id
+    from leads l left join resolvida r on r.contact_id = l.contact_id
+   where (p_vendedor is null or l.vendedor = p_vendedor)
+     and (not (select sim from filtro_ativo)
+          or ((p_conta is null or r.account_id = p_conta) and (p_campanha is null or r.campaign_id = p_campanha)))
+), vendas_f as (
+  select v.*, r.canal, r.confianca, r.campaign_id, r.campaign_name, r.account_id
+    from vendas v left join resolvida r on r.contact_id = v.contact_id
+   where (p_vendedor is null or v.vendedor = p_vendedor)
+     and (not (select sim from filtro_ativo)
+          or ((p_conta is null or r.account_id = p_conta) and (p_campanha is null or r.campaign_id = p_campanha)))
+), por_campanha as (
+  select campaign_id, max(campaign_name) as campanha, sum(spend) as spend_cents, sum(imp) as impressions,
+         sum(cli) as clicks, sum(res) as results, sum(conv) as conversations,
+         sum(nl) as leads, sum(nv) as vendas, sum(rec) as receita_cents
+    from (
+      select campaign_id, campaign_name, spend_cents as spend, impressions as imp, clicks as cli, results as res,
+             conversations as conv, 0 as nl, 0 as nv, 0::bigint as rec from metricas
+      union all
+      select campaign_id, campaign_name, 0,0,0,0,0, 1, 0, 0 from leads_f where canal = 'meta_ads'
+      union all
+      select campaign_id, campaign_name, 0,0,0,0,0, 0, 1, case when currency = (select moeda from org) then valor_cents else 0 end
+        from vendas_f where canal = 'meta_ads'
+    ) t group by campaign_id
+)
+select jsonb_build_object(
+  'moeda', (select moeda from org),
+  'meta', (select jsonb_build_object(
+      'spend_cents', coalesce(sum(spend_cents), 0), 'impressions', coalesce(sum(impressions), 0),
+      'clicks', coalesce(sum(clicks), 0), 'link_clicks', coalesce(sum(link_clicks), 0),
+      'results', coalesce(sum(results), 0), 'conversations', coalesce(sum(conversations), 0),
+      'moedas', coalesce(jsonb_agg(distinct currency) filter (where currency is not null), '[]')) from metricas),
+  'crm', jsonb_build_object(
+      'leads', (select count(*) from leads_f),
+      'leads_meta', (select count(*) from leads_f where canal = 'meta_ads'),
+      'leads_meta_compraram', (select count(*) from leads_f l where canal = 'meta_ads'
+          and exists (select 1 from vendas v where v.contact_id = l.contact_id)),
+      'leads_sem_origem', (select count(*) from leads_f where canal is null),
+      'vendas', (select count(*) from vendas_f),
+      'vendas_meta', (select count(*) from vendas_f where canal = 'meta_ads'),
+      'vendas_sem_origem', (select count(*) from vendas_f where canal is null),
+      'receita_cents', (select coalesce(sum(valor_cents), 0) from vendas_f where currency = (select moeda from org)),
+      'receita_meta_cents', (select coalesce(sum(valor_cents), 0) from vendas_f
+          where canal = 'meta_ads' and currency = (select moeda from org)),
+      'receita_sem_origem_cents', (select coalesce(sum(valor_cents), 0) from vendas_f
+          where canal is null and currency = (select moeda from org))),
+  'confianca', (select jsonb_build_object(
+      'confirmada', count(*) filter (where confianca = 'confirmada'),
+      'inferida', count(*) filter (where confianca = 'inferida'),
+      'manual', count(*) filter (where confianca = 'manual'),
+      'desconhecida', count(*) filter (where confianca is null)) from leads_f),
+  'canais', (select coalesce(jsonb_agg(jsonb_build_object('canal', canal, 'leads', n) order by n desc), '[]')
+      from (select coalesce(canal, 'desconhecido') as canal, count(*) n from leads_f group by 1) c),
+  'campanhas', (select coalesce(jsonb_agg(to_jsonb(p) order by p.spend_cents desc, p.leads desc), '[]') from por_campanha p),
+  'vendedores', (select coalesce(jsonb_agg(to_jsonb(s) order by s.receita_cents desc), '[]') from (
+      select vendedor as user_id, sum(nl) as leads, sum(nm) as leads_meta, sum(nv) as vendas, sum(rec) as receita_cents
+        from (
+          select vendedor, 1 as nl, (canal = 'meta_ads')::int as nm, 0 as nv, 0::bigint as rec from leads_f
+          union all
+          select vendedor, 0, 0, 1, case when currency = (select moeda from org) then valor_cents else 0 end from vendas_f
+        ) t group by vendedor) s),
+  'contas', (select coalesce(jsonb_agg(distinct account_id), '[]') from campanhas),
+  'opcoes_de_campanha', (select coalesce(jsonb_agg(jsonb_build_object('id', campaign_id, 'nome', campaign_name) order by campaign_name), '[]') from campanhas),
+  'sem_origem', (select coalesce(jsonb_agg(jsonb_build_object('contact_id', k.id, 'nome', coalesce(k.display_name, k.name, k.phone_number))), '[]')
+      from (select contact_id from leads_f where canal is null limit 30) s join contacts k on k.id = s.contact_id and k.organization_id = p_org)
+)
+$$;
+
+revoke execute on function public.fn_qarvon_classificar_origem(jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_qarvon_historico_de_atribuicao() from public, anon, authenticated;
+revoke execute on function public.fn_qarvon_marketing(uuid,timestamptz,timestamptz,date,date,text,text,uuid) from public, anon, authenticated;
+grant execute on function public.fn_qarvon_classificar_origem(jsonb) to service_role;
+grant execute on function public.fn_qarvon_marketing(uuid,timestamptz,timestamptz,date,date,text,text,uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -108514,5 +109294,11 @@ begin
   end loop;
 end
 $vinculos$;
+
+-- Storage: o primeiro trecho do caminho é o id da organização em todos os buckets privados.
+drop policy if exists org_parada_sem_acesso on storage.objects;
+create policy org_parada_sem_acesso on storage.objects as restrictive for all to authenticated
+  using (not coalesce(split_part(name, '/', 1) = any (((select public.fn_orgs_paradas_da_sessao())::uuid[])::text[]), false))
+  with check (not coalesce(split_part(name, '/', 1) = any (((select public.fn_orgs_paradas_da_sessao())::uuid[])::text[]), false));
 
 notify pgrst, 'reload schema';

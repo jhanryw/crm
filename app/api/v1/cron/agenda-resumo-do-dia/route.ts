@@ -31,6 +31,7 @@
  * mutação, e a que enviou já deixou o rastro do envio — uma segunda linha por
  * rodada seria a mesma notícia duas vezes.
  */
+import { semAreaDesligada } from "@/lib/areas/servidor";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -96,7 +97,7 @@ async function handle(req: NextRequest): Promise<Response> {
     desfechos[chave] = (desfechos[chave] ?? 0) + 1;
   };
 
-  for (const orgId of ligadas) {
+  for (const orgId of await semAreaDesligada(admin, ["agenda"], ligadas, (o) => o)) {
     if (paradas.has(orgId)) {
       contar("organizacao_parada");
       continue;

@@ -1,3 +1,4 @@
+import { jobBloqueado, type AreaId } from "../../lib/areas/catalogo";
 import { disporJobAposFalha } from "./dispor-job-apos-falha";
 import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
 import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
@@ -87,6 +88,7 @@ import { hostname } from "node:os";
 
 import type pg from "pg";
 
+import { esperarBanco, motivoDoBancoNaoPronto } from "./esperar-banco";
 import { createInboundTurnHandler } from "@/lib/agent-engine/agent/inbound-turn";
 import {
   createFollowupTurnHandler,
@@ -439,6 +441,17 @@ export async function startWorker(
       if (!handler) {
         throw new Error(`nenhum handler registrado para kind=${job.kind}`);
       }
+      // Área desligada para a empresa (Qarvon): o job é encerrado sem executar.
+      const { rows: desligadas } = await pool.query<{ modulo: string }>(
+        "select modulo from organization_modules where organization_id=$1 and estado='desligado' and modulo like 'area\\_%'",
+        [job.organization_id],
+      );
+      const areas = new Set((desligadas ?? []).map((l) => l.modulo.slice("area_".length) as AreaId));
+      if (jobBloqueado(job.kind, areas)) {
+        await completeJob(pool, job.id, workerId, undefined, carimboExigido(claimOfJob(job)));
+        log.info("job encerrado: módulo desativado para a empresa", { job_id: job.id, kind: job.kind });
+        return;
+      }
       // Entrega transacional liquida estado do compromisso + job na mesma RPC cercada.
       if (job.kind === "transactional_delivery" || job.kind === "approved_reply") {
         await handler(job, pool, { workerId });
@@ -747,6 +760,18 @@ export async function main(): Promise<void> {
   // Histórico importado: só checkpoint/BANT/score. O handler não recebe
   // adapter de canal nem tools, portanto não tem por onde falar com o cliente.
   handlers.set("history_analysis", createHistoryAnalysisHandler(turnDeps));
+  // Banco vazio ou fora do ar: espera com recuo em vez de morrer e reiniciar.
+  // Durante a espera o SIGTERM precisa de handler próprio (o node é o PID 1).
+  const sairNaEspera = (): never => process.exit(0);
+  process.once("SIGTERM", sairNaEspera);
+  process.once("SIGINT", sairNaEspera);
+  await esperarBanco({
+    motivo: () => motivoDoBancoNaoPronto(env.SUPABASE_DB_URL),
+    dormir: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log,
+  });
+  process.off("SIGTERM", sairNaEspera);
+  process.off("SIGINT", sairNaEspera);
   await startWorker(env, handlers, log);
 }
 

@@ -5,6 +5,7 @@
  * aviso velho da Central caem aqui em vez de numa tela que quebra no primeiro
  * fetch.
  */
+import { exigirArea } from "@/lib/areas/guarda";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -18,5 +19,6 @@ export default async function PropostasLayout({ children }: { children: ReactNod
   if (!activeOrg) redirect("/app");
   const ligadas = await capacidadesDaOrganizacao(createAdminClient(), activeOrg.orgId);
   if (!ligadas.includes("propostas")) notFound();
+  await exigirArea("propostas");
   return <>{children}</>;
 }

@@ -31,6 +31,7 @@
  * (`recorrencia = 'nenhuma'`) segue como antes: uma linha, um desfecho.
  * Auditoria só quando o agendamento teve desfecho gravado (regra do cron).
  */
+import { orgsComAreaDesligada } from "@/lib/areas/servidor";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -97,7 +98,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const agora = new Date();
   const { data: candidatas, error } = await admin
     .from("mensagens_agendadas")
-    .select("id, organizations:organization_id!inner(status)")
+    .select("id, organization_id, organizations:organization_id!inner(status)")
     .eq("status", "agendada")
     // Exclude paused organizations before applying the batch limit.
     .eq("organizations.status", STATUS_OPERANTE)
@@ -141,8 +142,18 @@ async function handle(req: NextRequest): Promise<Response> {
     return mudo;
   };
 
+  // Módulo Atendimento ou WhatsApp desligado: a mensagem fica agendada, sem sair.
+  const semModulo = new Set([
+    ...(await orgsComAreaDesligada(admin, "atendimento")),
+    ...(await orgsComAreaDesligada(admin, "whatsapp")),
+  ]);
+
   for (const candidata of candidatas ?? []) {
     if (!ehOperante(statusDaOrgEmbutida(candidata.organizations))) continue;
+    if (semModulo.has((candidata as { organization_id?: string }).organization_id ?? "")) {
+      await soltar(candidata.id); // vai para o fim da fila, sem ocupar a vaga das outras
+      continue;
+    }
     // A trava conta do MOMENTO DO CLAIM (#6450), não da abertura da rodada: as
     // linhas da frente do lote podem levar minutos (envio lento, anexo a copiar)
     // e, com a trava carimbada da hora da rodada, a linha de trás já nascia

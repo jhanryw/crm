@@ -455,10 +455,13 @@ describe("inv. 3 — com a org suspensa, o barramento e a LGPD seguem vivos", ()
     expect(eventos(ORG_A, "lgpd.data_request_received")).toBe(antes + 1);
   });
 
-  it("emit_event pela sessão do admin da org suspensa continua funcionando", () => {
+  // Qarvon (migration 9900): a sessão da empresa suspensa não grava mais nada,
+  // nem evento; as rotas de LGPD emitem pelo servidor (caso acima).
+  it("emit_event pela sessão do admin da org suspensa é recusado", () => {
     const antes = eventos(ORG_A, "contact.updated");
-    sql(comoUsuario(ADMIN_A, `select public.emit_event('contact.updated', 'contact', '${CONTATO_A1}', '{}'::jsonb, '{}'::jsonb, '${ORG_A}')`));
-    expect(eventos(ORG_A, "contact.updated")).toBe(antes + 1);
+    const e = erroDe(comoUsuario(ADMIN_A, `select public.emit_event('contact.updated', 'contact', '${CONTATO_A1}', '{}'::jsonb, '{}'::jsonb, '${ORG_A}')`));
+    expect(e).toContain("caller_not_authorized_for_org");
+    expect(eventos(ORG_A, "contact.updated")).toBe(antes);
   });
 
   it("a vizinha ativa segue normal: opera, fila intacta, barramento vivo", () => {

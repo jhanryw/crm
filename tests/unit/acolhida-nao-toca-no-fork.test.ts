@@ -3,7 +3,7 @@
  *
  * ## O que está sendo vigiado, e por que este arquivo existe
  *
- * `.github/workflows/acolhida.yml` comenta em PR de fork — o `GITHUB_TOKEN` de
+ * `.github/workflows-arquivados/acolhida.yml` comenta em PR de fork — o `GITHUB_TOKEN` de
  * `pull_request` em fork é read-only, então o job roda no contexto da BASE, com
  * permissão de escrita, lendo dados escritos por quem é de fora. Até 2026-12-02 o
  * gatilho era `pull_request_target`; o GitHub passou a bloqueá-lo por padrão em
@@ -50,7 +50,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const ARQUIVO = join(process.cwd(), ".github/workflows/acolhida.yml");
+const ARQUIVO = join(process.cwd(), ".github/workflows-arquivados/acolhida.yml");
 const LINHAS = readFileSync(ARQUIVO, "utf8").split("\n");
 
 /**

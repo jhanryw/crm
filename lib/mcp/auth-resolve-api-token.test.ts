@@ -217,7 +217,7 @@ describe("resolveApiToken — os cinco motivos de recusa", () => {
     const reg = armar(achou(linhaViva({ organizations: { status: "suspended" } })));
     expect(await reasonDe(PLAINTEXT)).toBe("org_suspended");
     expect(reg.updates).toEqual([]);
-    expect(reg.colunas.join(",")).toContain("organizations!inner(status)");
+    expect(reg.colunas.join(",")).toContain("organizations!inner(status");
   });
 
   it("erro do banco é `lookup_failed` — falha de infra NÃO é token inválido", async () => {

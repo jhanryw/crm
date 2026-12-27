@@ -43,7 +43,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const DIR = join(process.cwd(), ".github/workflows");
+const DIR = join(process.cwd(), ".github/workflows-arquivados");
 
 /**
  * Escopos de ESCRITA aceitos hoje, com a razão escrita ao lado.
@@ -121,7 +121,7 @@ describe("workflows declaram o privilégio do GITHUB_TOKEN", () => {
     // `jobs:` com comentário na mesma linha), as asserções seguintes passam por
     // vacuidade — lista vazia satisfaz "todo elemento da lista".
     const ws = lerWorkflows();
-    expect(ws.length, "workflows lidos em .github/workflows").toBeGreaterThanOrEqual(4);
+    expect(ws.length, "workflows lidos em .github/workflows-arquivados").toBeGreaterThanOrEqual(4);
     const totalJobs = ws.reduce((n, w) => n + w.jobs.length, 0);
     expect(totalJobs, "jobs encontrados no total").toBeGreaterThanOrEqual(5);
   });

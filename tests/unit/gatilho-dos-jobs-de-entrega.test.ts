@@ -33,7 +33,7 @@
  *
  * ## O mapa cobre a pasta toda, não uma lista de suspeitos
  *
- * Todo job de `.github/workflows` declara seu gatilho em `GATILHO_ESPERADO` —
+ * Todo job de `.github/workflows-arquivados` declara seu gatilho em `GATILHO_ESPERADO` —
  * inclusive os que não têm `if:` nenhum, que é a maioria e é o estado seguro.
  * Job novo que não esteja aqui reprova, e job que sai daqui reprova também.
  * Uma lista de suspeitos protegeria os jobs de hoje e nenhum dos de amanhã;
@@ -53,7 +53,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const DIR = join(process.cwd(), ".github/workflows");
+const DIR = join(process.cwd(), ".github/workflows-arquivados");
 
 /**
  * O gatilho de cada job, e o que se perde quando ele não roda.
@@ -357,7 +357,7 @@ describe("nenhum job pode ser desligado por uma condição — `skipped` conta c
     // Controle positivo. Sem ele, um recorte que parou de casar devolve lista
     // vazia, o mapa vira "todo elemento de nada", e o gate fica verde vigiando
     // nada — o modo de falha mais comum desta classe de teste.
-    expect(jobs.length, "jobs lidos em .github/workflows").toBeGreaterThanOrEqual(10);
+    expect(jobs.length, "jobs lidos em .github/workflows-arquivados").toBeGreaterThanOrEqual(10);
     expect(
       jobs.filter((j) => j.condicao !== null).map(chave).sort(),
       "o recorte de `if:` está cego — nenhuma condição foi lida, e o mapa passaria por vacuidade",

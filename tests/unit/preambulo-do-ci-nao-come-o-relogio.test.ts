@@ -37,7 +37,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const DIR_WORKFLOWS = join(process.cwd(), ".github/workflows");
+const DIR_WORKFLOWS = join(process.cwd(), ".github/workflows-arquivados");
 const ACTION = join(process.cwd(), ".github/actions/preparar-node/action.yml");
 
 /**
@@ -152,7 +152,7 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
   it("o instrumento está vivo: acha os workflows e os usos da action", () => {
     // Controle positivo das três asserções seguintes.
     const arquivos = workflows();
-    expect(arquivos.length, "workflows em .github/workflows").toBeGreaterThanOrEqual(4);
+    expect(arquivos.length, "workflows em .github/workflows-arquivados").toBeGreaterThanOrEqual(4);
 
     const usos = linhasEfetivas(DIR_WORKFLOWS, arquivos).filter((l) =>
       /uses:\s*\.\/\.github\/actions\/preparar-node\s*$/.test(l.texto),

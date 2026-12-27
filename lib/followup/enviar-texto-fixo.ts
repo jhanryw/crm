@@ -1,3 +1,4 @@
+import { orgsComAreaDesligada } from "@/lib/areas/servidor";
 import {sendWithLedger,supabaseSendLedger} from "@/lib/agent-engine/edge/crm/send-ledger";
 import { randomUUID } from "node:crypto";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
@@ -96,7 +97,21 @@ export async function enviarTextoFixoPendente(
   // Um adapter para o drain inteiro: `criarPacingDoCanal` só monta o objeto (as
   // leituras moram em `decide`), e refazê-lo por job não compraria nada.
   const ritmoDoCanal = await criarPacingDoCanal(admin);
+  const semModulo = new Set([
+    ...(await orgsComAreaDesligada(admin, "followups")),
+    ...(await orgsComAreaDesligada(admin, "whatsapp")),
+  ]);
   for (const job of jobs ?? []) {
+    if (semModulo.has(job.organization_id as string)) {
+      // Adia uma hora, sem gastar tentativa: o job não ocupa o lote e segue guardado.
+      await admin
+        .from("job_queue")
+        .update({ run_after: new Date(Date.now() + 3_600_000).toISOString() })
+        .eq("organization_id", job.organization_id)
+        .eq("id", job.id)
+        .eq("status", "pending");
+      continue;
+    }
     const payload = (job.payload ?? {}) as FollowupJobRequest["payload"];
     const body = payload.fixed_body;
     const enrollmentId = payload.followup_enrollment_id;

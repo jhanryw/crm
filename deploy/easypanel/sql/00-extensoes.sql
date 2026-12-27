@@ -1,5 +1,7 @@
--- Qarvon CRM · passo 1 de 4 (banco NOVO). Rodar como dono do banco, ANTES do baseline.
--- O baseline usa public.vector, public.citext e gin_trgm_ops, mas não cria as extensões.
+-- Qarvon CRM · extensões que o baseline usa e não cria. Incluído pelo install.sql.
+create schema if not exists extensions;
+create extension if not exists "uuid-ossp" with schema extensions;
+create extension if not exists pgcrypto with schema extensions;
 create extension if not exists vector  with schema public;
 create extension if not exists citext  with schema public;
 create extension if not exists pg_trgm with schema public;

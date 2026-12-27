@@ -309,7 +309,7 @@ describe("#4371 — o card só troca de dono pela transferência", () => {
     // propósito, com decisão — nunca por acidente.
     expect(
       sql(`select cmd || ':' || policyname from pg_policies
-            where schemaname = 'public' and tablename = 'crm_leads' order by cmd, policyname;`),
+            where schemaname = 'public' and tablename = 'crm_leads' and policyname <> 'qarvon_area' order by cmd, policyname;`),
     ).toBe(
       [
         "DELETE:crm_leads_delete",

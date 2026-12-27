@@ -879,6 +879,7 @@ export async function sendNextCandidate(
 const ORGS_COM_PREPARO_PENDENTE =
   "select pc.organization_id from prospecting_campaigns pc where pc.status in ('draft','paused') " +
   "and public.fn_org_operante(pc.organization_id) " +
+  "and not exists (select 1 from organization_modules om where om.organization_id=pc.organization_id and om.modulo='area_campanhas' and om.estado='desligado') " +
   "and exists (select 1 from prospecting_candidates c where c.organization_id=pc.organization_id " +
   "and c.campaign_id=pc.id and c.selected is not false and c.status in ('new','queued') and (" +
   // (a) verificação por fazer: site na web sem veredito, ou provisório já elegível a nova tentativa
@@ -950,7 +951,7 @@ export async function tickProspecting(pool: pg.Pool, admin: SupabaseClient, requ
   // e bloqueio próprio. Dentro do bloqueio elas seguravam a organização por
   // minutos (409 na tela) com 100+ leads; fora, o envio e a tela não esperam.
   const { rows: organizations } = await pool.query<{ organization_id: string }>(
-    "select pc.organization_id from prospecting_campaigns pc where (pc.status='running' or pc.search_status in ('starting','running') or pc.pausada_pela_janela) and public.fn_org_operante(pc.organization_id) group by pc.organization_id order by min(pc.updated_at) limit 20",
+    "select pc.organization_id from prospecting_campaigns pc where (pc.status='running' or pc.search_status in ('starting','running') or pc.pausada_pela_janela) and public.fn_org_operante(pc.organization_id) and not exists (select 1 from organization_modules om where om.organization_id=pc.organization_id and om.modulo='area_campanhas' and om.estado='desligado') group by pc.organization_id order by min(pc.updated_at) limit 20",
   );
   // Segunda consulta, à parte (a primeira não muda): quem só tem rascunho/pausada.
   // Fail-open: se ela falhar, as organizações que já rodam seguem como antes.

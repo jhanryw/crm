@@ -39,7 +39,7 @@ import {
 } from "@/lib/event-log/drain-loop";
 
 const RAIZ = join(__dirname, "..", "..");
-const FLUXO = readFileSync(join(RAIZ, ".github", "workflows", "publish-image.yml"), "utf8");
+const FLUXO = readFileSync(join(RAIZ, ".github", "workflows-arquivados", "publish-image.yml"), "utf8");
 const SONDA = readFileSync(join(RAIZ, "scripts", "sonda-do-laco-de-event-log.ts"), "utf8");
 const JOB_DE_FUNDO = "imagens-de-fundo-sobem";
 

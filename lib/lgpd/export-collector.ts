@@ -2332,7 +2332,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (contactId) {
     const { data, error } = await admin
       .from("vendas_registradas")
-      .select("id, lead_id, valor_cents, currency, data, tags, observacao, created_at")
+      .select("id, lead_id, valor_cents, currency, data, tags, observacao, created_at, status, origem, campanha, produto, recorrencia, motivo_cancelamento")
       .eq("organization_id", organizationId)
       .eq("contact_id", contactId)
       .order("data", { ascending: false })

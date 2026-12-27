@@ -26,7 +26,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const WORKFLOW = ".github/workflows/publish-image.yml";
+const WORKFLOW = ".github/workflows-arquivados/publish-image.yml";
 const yml = readFileSync(WORKFLOW, "utf8");
 
 /**

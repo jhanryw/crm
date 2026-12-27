@@ -40,11 +40,13 @@ while IFS= read -r caminho || [ -n "$caminho" ]; do
       | docs/* | tasks/* | scratchpad/* | .vercel/* | .claude/* | .agents/* \
       | .agent/* | .codex/* | .cursor/* | .opencode/* | .specs/* | .changes/* \
       | evidence/* | .superpowers/* | backups/*) ;;
+    deploy | deploy/*) ;;
     .github/*.yml | .github/*.yaml | .github/*.md) ;;
     # Daqui para baixo, só arquivo da RAIZ: qualquer outro caminho com `/` alcança.
     */*) echo sim; exit 0 ;;
     # ↓ espelho do .dockerignore — os arquivos da raiz.
     .env | .env.* | playwright.config.ts | *.png | *.log | *.tsbuildinfo) ;;
+    docker-compose*.yml) ;;
     *.md) ;;
     *) echo sim; exit 0 ;;
   esac

@@ -49,6 +49,7 @@ import {
   fraseDaFalha,
 } from "@/lib/channels/erro-da-plataforma";
 import { logger } from "@/lib/logger";
+import { orgsComAreaDesligada } from "@/lib/areas/servidor";
 import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida } from "@/lib/organizacao/operante";
 
 import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
@@ -324,7 +325,11 @@ export async function rodarUmaRodadaDeCampanha(
 
     // ponytail: o `ehOperante` aqui é cinto — o banco já cortou; ele só segura o
     // dia em que alguém tirar o filtro da consulta.
-    const emExecucao = linhas.filter((campanha) => ehOperante(statusDaOrgEmbutida(campanha.organizations)));
+    const semCampanhas = await orgsComAreaDesligada(admin, "campanhas");
+    const emExecucao = linhas.filter(
+      (campanha) =>
+        ehOperante(statusDaOrgEmbutida(campanha.organizations)) && !semCampanhas.has(campanha.organization_id),
+    );
 
     for (const campanha of emExecucao) {
       // Um número, uma mensagem por rodada. A campanha mais antiga do número ganha

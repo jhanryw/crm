@@ -24,6 +24,8 @@
  * padrão inline primeiro. A lógica é a mesma; o que muda por rota é o scope e
  * o rank mínimo, que viram parâmetro em vez de cópia.
  */
+import { caminhoBloqueado } from "@/lib/areas/catalogo";
+import { respostaDeAreaDesligada } from "@/lib/areas/guarda";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { type NextRequest } from "next/server";
 
@@ -307,6 +309,11 @@ export async function resolveAuthDual(
         return recusarModulo("forbidden_role", err.message);
       }
       throw err;
+    }
+
+    // Área desligada para esta empresa (Qarvon).
+    if (auth.areasDesligadas && caminhoBloqueado(req.nextUrl.pathname, new Set(auth.areasDesligadas), req.method)) {
+      return { ok: false, response: respostaDeAreaDesligada(requestId) };
     }
 
     // Contato pessoal é lido só pela pessoa que o marcou, e token não é pessoa.

@@ -11,7 +11,9 @@ import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { ehOperante } from "@/lib/organizacao/operante";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { computeSlaBucket, faixaDeDueAtDoBalde } from "@/lib/lgpd/balde-de-sla";
 import { statusEncerradosIn } from "@/lib/lgpd/status-encerrados";
@@ -58,7 +60,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org: activeOrg } = authz;
 
-  const supabase = await createClient();
+  // LGPD segue disponível com a empresa suspensa, quando a sessão já não lê o banco:
+  // só nesse caso vale o cliente do servidor. Toda consulta filtra a organização.
+  const supabase =
+    activeOrg.org_status && !ehOperante(activeOrg.org_status) ? createAdminClient() : await createClient();
 
   // Parse + validate query params
   const rawParams: Record<string, string> = {};

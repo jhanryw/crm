@@ -735,7 +735,7 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
     const daPaginaDeContatoRestrito = {
       phone_number: "5511988887777",
       ...pessoa,
-      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      is_blocked: true,
       source_metadata: {
         ad_platform: "site",
         ad_source_id: null,

@@ -12,6 +12,7 @@
  * single-row dispatch contract.
  */
 
+import { consumidorBloqueado, type AreaId } from "@/lib/areas/catalogo";
 import { logger } from "@/lib/logger";
 
 import { erroDeConfiguracao } from "@/lib/event-log/erro-de-configuracao";
@@ -108,7 +109,7 @@ export function getRegisteredHandlers(): readonly EventHandler[] {
  */
 export async function dispatchEvent(
   row: EventRow,
-  opts: { orgParada: boolean; soHandlers?: readonly string[] },
+  opts: { orgParada: boolean; soHandlers?: readonly string[]; areas?: ReadonlySet<AreaId> },
 ): Promise<HandlerResult[]> {
   const matches = _handlers.filter(
     (h) =>
@@ -120,6 +121,10 @@ export async function dispatchEvent(
 
   const results: HandlerResult[] = [];
   for (const handler of matches) {
+    if (opts.areas && consumidorBloqueado(handler.key, opts.areas)) {
+      results.push({ consumer_key: handler.key, status: "skipped", detail: "modulo_desativado" });
+      continue;
+    }
     if (opts.orgParada && handler.naOrgParada === "pula") {
       results.push({ consumer_key: handler.key, status: "skipped", detail: DETALHE_DA_ORG_PARADA });
       continue;

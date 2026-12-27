@@ -83,7 +83,14 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Só o papel abaixo a anonimiza; para os demais ela responde como inexistente.
   const foraDaVista = !daSessao.error && !daSessao.data;
   const { data, error: selErr } = foraDaVista ? await ler(createAdminClient()) : daSessao;
-  const existing = foraDaVista && !data?.is_personal ? null : data;
+  // Empresa suspensa não lê nada pela sessão, mas LGPD não para: vale a ficha
+  // quando ela é de uma empresa parada DO PRÓPRIO usuário (o papel é conferido abaixo).
+  let deEmpresaParadaDoUsuario = false;
+  if (foraDaVista && data && !data.is_personal) {
+    const { data: paradas } = await supabase.rpc("fn_orgs_paradas_da_sessao");
+    deEmpresaParadaDoUsuario = ((paradas ?? []) as string[]).includes(data.organization_id);
+  }
+  const existing = foraDaVista && !data?.is_personal && !deEmpresaParadaDoUsuario ? null : data;
   if (selErr) {
     return fail("internal_error", selErr.message, 500, { requestId });
   }
@@ -160,8 +167,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     console.error("[lgpd.anonymize]", falha);
   }
 
-  // Emit + audit.
-  await supabase
+  // Emit + audit. Pelo servidor: a sessão de empresa suspensa não grava eventos.
+  await createAdminClient()
     .rpc("emit_event", {
       p_event_type: "contact.anonymized",
       p_entity_kind: "contact",

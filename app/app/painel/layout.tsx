@@ -1,3 +1,4 @@
+import { exigirArea } from "@/lib/areas/guarda";
 import { notFound } from "next/navigation";
 
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -9,5 +10,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 export default async function PainelLayout({ children }: { children: React.ReactNode }) {
   if (!(await moduloLigado(createAdminClient(), "painel_atendimento"))) notFound();
+  await exigirArea("atendimento");
   return children;
 }

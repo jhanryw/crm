@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils";
 import { RegistrarVendaDialog } from "./RegistrarVendaDialog";
 
 interface Props {
-  leadId: string;
+  leadId?: string;
+  contactId?: string;
   titulo?: string | null;
   moeda?: string;
   className?: string;
@@ -25,7 +26,7 @@ interface Props {
   testId?: string;
 }
 
-export function BotaoRegistrarVenda({ leadId, titulo, moeda, className, aoRegistrar, testId = "card-registrar-venda" }: Props) {
+export function BotaoRegistrarVenda({ leadId, contactId, titulo, moeda, className, aoRegistrar, testId = "card-registrar-venda" }: Props) {
   const t = useT();
   const [aberto, setAberto] = useState(false);
   const parar = (e: MouseEvent) => e.stopPropagation();
@@ -56,6 +57,7 @@ export function BotaoRegistrarVenda({ leadId, titulo, moeda, className, aoRegist
             open
             onOpenChange={setAberto}
             leadId={leadId}
+            contactId={contactId}
             titulo={titulo}
             moeda={moeda}
             aoRegistrar={aoRegistrar}

@@ -18,6 +18,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { areasBloqueadas } from "@/lib/areas/servidor";
 import { ehOperante } from "@/lib/organizacao/operante";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 
@@ -32,6 +33,7 @@ export function cadenciasHabilitadas(settings: unknown): boolean {
 export async function cadenciasLigadas(db: SupabaseClient, orgId: string): Promise<boolean> {
   try {
   if (!(await moduloLigado(db, "cadencias", orgId))) return false;
+  if ((await areasBloqueadas(db, orgId)).has("followups")) return false;
   const { data, error } = await db.from("organizations").select("settings, status").eq("id", orgId).maybeSingle();
   return !error && ehOperante(data?.status) && cadenciasHabilitadas(data?.settings);
   } catch { return false; }

@@ -477,3 +477,36 @@ export async function lerInsights(
   if (!repetida.ok) return repetida;
   return { ...repetida, aviso: AVISO_DO_CONNECT_RATE_AUSENTE };
 }
+
+/** Uma linha por anúncio por dia — a base da sincronização (Qarvon). */
+export interface LinhaDiariaCrua extends LinhaDeInsightCrua {
+  date_start?: string;
+  account_currency?: string;
+  adset_id?: string;
+  adset_name?: string;
+  ad_id?: string;
+  ad_name?: string;
+  clicks?: string;
+}
+
+const CAMPOS_DIARIOS =
+  "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,account_currency,spend,impressions,clicks,inline_link_clicks,results,actions";
+
+export async function lerInsightsPorDia(
+  token: string,
+  contaId: string,
+  de: string,
+  ate: string,
+): Promise<ResultadoDeLeitura<LinhaDiariaCrua[]>> {
+  return buscarPaginado<LinhaDiariaCrua>(
+    montarUrl(`${encodeURIComponent(contaId)}/insights`, {
+      level: "ad",
+      time_increment: "1",
+      time_range: JSON.stringify({ since: de, until: ate }),
+      limit: "500",
+      fields: CAMPOS_DIARIOS,
+    }),
+    token,
+    "insights-diarios",
+  );
+}

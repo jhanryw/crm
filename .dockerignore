@@ -35,3 +35,7 @@ evidence
 # backup.sh os grava ao lado do código na VPS, e o `COPY . .` os levaria para
 # dentro da imagem.
 backups
+
+# Qarvon: mudança aqui não pode invalidar o build das imagens.
+deploy
+docker-compose*.yml

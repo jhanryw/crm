@@ -113,10 +113,10 @@ function imagemDoKit(): Declaracao[] {
 function todasAsDeclaracoes(): Declaracao[] {
   return [
     ...composes().flatMap(imagemDoCompose),
-    ...readdirSync(path.join(RAIZ, ".github/workflows"))
+    ...readdirSync(path.join(RAIZ, ".github/workflows-arquivados"))
       .filter((nome) => /\.ya?ml$/.test(nome))
       .sort()
-      .map((nome) => `.github/workflows/${nome}`)
+      .map((nome) => `.github/workflows-arquivados/${nome}`)
       .flatMap(imagemDoWorkflow),
     ...imagemDoKit(),
   ];
@@ -131,7 +131,7 @@ describe("versão canônica do WAHA", () => {
       "docker-compose.yml",
       "docker-compose.prod.yml",
       "docker-compose.local.yml",
-      ".github/workflows/e2e.yml",
+      ".github/workflows-arquivados/e2e.yml",
       "hostgator-setup-kit/_common.sh",
     ]) {
       expect(origens, `${esperado} não declarou a imagem do WAHA`).toContain(esperado);

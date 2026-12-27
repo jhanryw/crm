@@ -50,6 +50,9 @@ const TETO_DO_CAMINHO_PROPRIO = 15;
 
 /** Rotas que atendem à regra sem citar um auxiliar dela, ou que não leem contato. */
 const NAO_PRECISA_DO_AUXILIAR: Record<string, readonly string[]> = {
+  "Só totais: não devolve ficha nem identifica contato, e contato pessoal fica fora da contagem no SQL.": [
+    "reports/indicadores",
+  ],
   "O contato sai pelo cliente do token; a outra consulta lê o que não é cadastro.": [
     "ai/followups/enrollments",
     "ai/followups/queue",

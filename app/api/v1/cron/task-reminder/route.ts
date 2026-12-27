@@ -97,6 +97,7 @@
  * aceitam texto livre a qualquer hora (`preferirTextoLivre`), e entre iguais a
  * conexão mais antiga — o critério que já era o de todos os chamadores.
  */
+import { semAreaDesligada } from "@/lib/areas/servidor";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -413,7 +414,7 @@ async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: str
 
   // Suspended organizations still count toward their window's read limit.
   const tarefas: TarefaLida[] = [...(vencidas.data ?? []), ...(proximas.data ?? [])];
-  const linhas = tarefas.filter((tarefa) => !paradas.has(tarefa.organization_id));
+  const linhas = await semAreaDesligada(admin, ["tarefas"], tarefas.filter((tarefa) => !paradas.has(tarefa.organization_id)), (l) => l.organization_id);
   const pulados: Record<string, number> = {};
   const pular = (motivo: string) => {
     pulados[motivo] = (pulados[motivo] ?? 0) + 1;

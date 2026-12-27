@@ -129,6 +129,7 @@
  * varredura é barata e o envio é nenhum. A superfície de configuração é o outro
  * meio do par, e falta escrevê-la (invariante 6 do Sistema Vivo).
  */
+import { semAreaDesligada } from "@/lib/areas/servidor";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -684,7 +685,8 @@ async function handle(req: NextRequest): Promise<Response> {
   // o `ehOperante` mais abaixo é cinto. Nunca uma lista de ids de paradas negada
   // na URL — ela cortaria em `max_rows` sem aviso.
 
-  const linhas = (data ?? []) as unknown as CompromissoAVencer[];
+  // Módulo Agenda desligado: o compromisso fica, o lembrete não sai.
+  const linhas = await semAreaDesligada(admin, ["agenda"], (data ?? []) as unknown as CompromissoAVencer[], (l) => l.organization_id);
   let enviados = 0;
   let enviadosPorModelo = 0;
   let pulados = 0;

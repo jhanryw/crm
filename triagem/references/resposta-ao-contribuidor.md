@@ -10,7 +10,7 @@ falta — e que nada do que ela leia seja cobrança por algo que ninguém contou
 
 ## Acolhida (passe 1) — em minutos, sem uma linha de avaliação
 
-**Ela sai sozinha em PR de fork**, por `.github/workflows/acolhida.yml`, em minutos e sem depender
+**Ela sai sozinha em PR de fork**, por `.github/workflows-arquivados/acolhida.yml`, em minutos e sem depender
 de alguém estar triando — que era o gargalo real: a taxa de recusa aqui é zero, o que custava era o
 tempo até alguém olhar. O passe 1 humano só escreve isto quando o robô não escreveu (PR interno, ou
 o workflow desligado); e o robô desiste sozinho se já houver qualquer âncora `triagem-de-pr:v1:` no

@@ -23,6 +23,7 @@
  *     membership foi revogado.
  *  6. Rank insuficiente → audit `authz.denied` (fire-and-forget) + 403.
  */
+import { recusaPorArea } from "@/lib/areas/guarda";
 import { headers } from "next/headers";
 import type { NextResponse } from "next/server";
 
@@ -111,6 +112,8 @@ export async function orgAtivaDaApi(user: AuthUser | null, requestId?: string): 
   if (user && org && !ehOperante(org.org_status)) {
     return { ok: false, response: orgSuspensa(user, requestId) };
   }
+  const recusa = org ? await recusaPorArea(org.orgId, requestId) : null;
+  if (recusa) return { ok: false, response: recusa };
   return { ok: true, org };
 }
 
@@ -255,6 +258,10 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
   if (!permiteOrgSuspensa && !ehOperante(org.org_status)) {
     return { ok: false, response: orgSuspensa(user, requestId) };
   }
+
+  // Área desligada para esta empresa (Qarvon): vale também para o dono da instalação.
+  const recusaDaArea = await recusaPorArea(org.orgId, requestId);
+  if (recusaDaArea) return { ok: false, response: recusaDaArea };
 
   if (user.is_platform_admin && !user.support && allowPlatformAdmin !== false) {
     // Ler e escrever pelo poder de plataforma pedem o mesmo segundo fator.

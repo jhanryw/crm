@@ -57,6 +57,7 @@ import {
   lerAtribuicaoDaVenda,
   haOutraContaGoogle,
   motivoDeContaDaEtapaGoogle,
+  MOTIVO_RECUSOU_MARKETING,
   type LeituraDeAtribuicao,
 } from "./leitura-da-atribuicao";
 import { lerValorDaConversa } from "./valor-da-conversa";
@@ -140,7 +141,7 @@ export async function processarConversao(
   const etapaGoogle = qualificacao !== undefined && !qualificacao.eventoMeta;
 
   // ⚠️ Filtro de organização junto do id: o client é service-role e bypassa RLS.
-  const campos = "id, status, value_cents, currency, closed_at, contact_id, source_metadata";
+  const campos = "id, status, value_cents, currency, closed_at, contact_id, source_metadata, valor_pelas_vendas";
   const { data: lead, error } = await admin
     .from("crm_leads")
     .select(campos)
@@ -154,6 +155,7 @@ export async function processarConversao(
       closed_at: string | null;
       contact_id: string | null;
       source_metadata?: unknown;
+      valor_pelas_vendas?: boolean;
     }>();
 
   if (error) {
@@ -199,11 +201,18 @@ export async function processarConversao(
     leitura.atribuicao.plataforma !== "google_ads";
   if (!leitura.temAtribuicao || origemGoogleAlterada) {
     const motivo = leitura.temAtribuicao ? "origem_google_do_negocio_ausente" : leitura.motivo;
-    if (motivo === "origem_google_do_negocio_ausente")
+    const recusa =
+      !leitura.temAtribuicao && leitura.motivo === MOTIVO_RECUSOU_MARKETING ? leitura : null;
+    // Etapa de uma plataforma não registra nada para quem veio da outra.
+    const recusaDestaRegra =
+      recusa &&
+      (!qualificacao ||
+        recusa.plataforma === (qualificacao.eventoMeta ? "meta_ads" : "google_ads"));
+    if (motivo === "origem_google_do_negocio_ausente" || recusaDestaRegra)
       await registraEnvio(admin, {
         organizationId: row.organization_id,
         leadId: lead.id,
-        plataforma: "google_ads",
+        plataforma: recusa?.plataforma ?? "google_ads",
         evento: EVENTO,
         eventoId: `${lead.id}:${EVENTO}`,
         status: "skipped",
@@ -252,6 +261,37 @@ export async function processarConversao(
   let moedaDaVenda: string | null = lead.currency;
   /** De onde veio o valor (ou por que faltou), quando ele foi lido da conversa. */
   let detalheDoValor: string | null = null;
+  // Com venda registrada, o `value_cents` do negócio inclui a PENDENTE. A compra
+  // reportada leva só o que foi confirmado; sem confirmação, fica registrada
+  // como sem valor (reenviável pela tela depois de confirmar).
+  if (!qualificacao && lead.valor_pelas_vendas) {
+    const { data: vendas, error: erroDasVendas } = await admin
+      .from("vendas_registradas")
+      .select("valor_cents, currency, status")
+      .eq("organization_id", row.organization_id)
+      .eq("lead_id", lead.id);
+    if (erroDasVendas) throw new Error("Não foi possível ler as vendas do negócio.");
+    const confirmadas = ((vendas ?? []) as Array<{ valor_cents: number; currency: string; status: string }>).filter(
+      (v) => v.status === "confirmada" && (!lead.currency || v.currency === lead.currency.toUpperCase()),
+    );
+    const total = confirmadas.reduce((soma, v) => soma + v.valor_cents, 0);
+    if (total <= 0) {
+      await registraEnvio(admin, {
+        organizationId: row.organization_id,
+        leadId: lead.id,
+        plataforma,
+        evento: EVENTO,
+        eventoId: `${lead.id}:${EVENTO}`,
+        status: "skipped",
+        motivo: "sem_valor",
+        valorCentavos: null,
+        moeda: lead.currency,
+        detalhe: "venda registrada ainda sem confirmação",
+      });
+      return ok("skipped", "sem_valor");
+    }
+    valorDaVenda = total;
+  }
   // Credenciais são substituíveis; a identidade do envio não. Protocolos
   // antigos sem retrato continuam no destino global, sem inferir pela regra.
   let destinoGoogle = registro?.google_customer_id

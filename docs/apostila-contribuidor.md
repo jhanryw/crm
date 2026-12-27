@@ -559,7 +559,7 @@ O Playwright é um robô que abre um navegador de verdade, clica e lê a tela co
 Neste projeto, ele é a **prova de que a experiência funciona** — chamada de API (`curl`) prova o
 servidor, não o que o usuário vê. Fonte da receita:
 [`receita-e2e-local.md`](../.agents/skills/deskcomm-contribuir/references/receita-e2e-local.md) e,
-acima dela, o próprio [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml).
+acima dela, o próprio [`.github/workflows-arquivados/e2e.yml`](../.github/workflows-arquivados/e2e.yml).
 
 ### 10.1 Preparar (uma vez)
 
@@ -650,7 +650,7 @@ Regras do molde:
 - **Registre a jornada** em [`docs/testing/user-journey-map.md`](testing/user-journey-map.md), com a
   prioridade (`[P0]` é primeira impressão: login, onboarding, primeiro lead).
 - **Coloque a spec no CI**: acrescente o nome numa das listas `SPECS_PARTE_N` do
-  `.github/workflows/e2e.yml` — ou em `FORA_DO_CI`, com o motivo escrito, se ela depende de
+  `.github/workflows-arquivados/e2e.yml` — ou em `FORA_DO_CI`, com o motivo escrito, se ela depende de
   WhatsApp, e-mail ou loja reais. O teste `tests/unit/e2e-cobertura-completa.test.ts` reprova spec
   que não está em lugar nenhum.
 - Rode `pnpm typecheck` depois: a spec também é TypeScript.
@@ -793,7 +793,7 @@ CONTEXTO — DeskcommCRM (contribuição)
 - Features não nomeiam fornecedor (pnpm lint:channels). Marca vive no banco, não no código.
 - Verificações: pnpm cercas, typecheck, lint, lint:channels, test:unit (sem caminho; ler o rodapé),
   test:shell (kit/Docker), test:db (schema/RLS), build. Prova de UI = Playwright em ambiente fresco
-  (.env.e2e local), spec registrada em SPECS_PARTE_N do .github/workflows/e2e.yml.
+  (.env.e2e local), spec registrada em SPECS_PARTE_N do .github/workflows-arquivados/e2e.yml.
 - Release: fragmento em .changes/<kebab>.md (impacto/secao/titulo); nunca editar versão no CHANGELOG.md.
 - Git: ramo novo a partir de upstream/main; nunca reset --hard, push --force ou rebase de commit publicado.
 - Antes de afirmar "funciona"/"passou": mostrar o comando e a saída. Declarar o que não foi medido.

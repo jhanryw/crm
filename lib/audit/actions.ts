@@ -1651,6 +1651,11 @@ export const AUDIT_ACTIONS = [
   // saiu, se o teto cortou e QUE filtros valiam — nunca o texto da busca, que é
   // dado de quem foi buscado.
   "platform.tenants_exported",
+  "platform.whatsapp_limit_changed",
+  "platform.whatsapp_session_paused",
+  "platform.whatsapp_session_deactivated",
+  "platform.whatsapp_session_released",
+  "platform.tenant_modules_changed",
   // Marca permanente "sempre atendimento humano" (issue 2379): `ai_opt_out`
   // ligado na ficha do contato — a devolução (manual ou automática) não a desfaz.
   "contacts.always_human_marked",
@@ -1922,6 +1927,10 @@ export const AUDIT_ACTIONS = [
   // nunca a observação, que é texto livre.
   "venda.registrada",
   "venda.apagada",
+  "venda.editada",
+  "ads.metricas_sincronizadas",
+  "contato.origem_informada",
+  "venda.cancelada",
   // #5128 — a escolha de tipos de link do contato por organização.
   "settings.links_de_contato_updated",
   // Chat no site (Spec 36, F1): a conexão de chat criada, editada e com a chave pública

@@ -582,7 +582,7 @@ describe("`closed_by` só é lido quando a decisão precisa", () => {
 });
 
 describe("o workflow", () => {
-  const linhas = readFileSync(join(process.cwd(), ".github/workflows/agradecimento.yml"), "utf8")
+  const linhas = readFileSync(join(process.cwd(), ".github/workflows-arquivados/agradecimento.yml"), "utf8")
     .split("\n")
     .filter((l) => !l.trimStart().startsWith("#"));
   const texto = linhas.join("\n");

@@ -129,16 +129,17 @@ describe("defasagem dos READMEs — acha o que falta", () => {
   });
 });
 
+// Qarvon: READMEs curtos de apresentação, por isso os pisos menores.
 describe("defasagem dos READMEs — os READMEs de verdade", () => {
-  it("a leitura não varre zero: README.md tem dezenas de seções e blocos", () => {
+  it("a leitura não varre zero: README.md e a tradução têm seções e blocos", () => {
     // A mesma vacidade que o selo de tradução guarda: lista vazia devolveria
     // "nada falta" e seria indistinguível de um parser quebrado.
     const r = par("README.md", "README.en.md");
 
-    expect(r.secoes.original).toBeGreaterThanOrEqual(30);
-    expect(r.blocos.original).toBeGreaterThanOrEqual(10);
-    expect(r.secoes.traducao).toBeGreaterThanOrEqual(30);
-    expect(r.blocos.traducao).toBeGreaterThanOrEqual(10);
+    expect(r.secoes.original).toBeGreaterThanOrEqual(7);
+    expect(r.blocos.original).toBeGreaterThanOrEqual(5);
+    expect(r.secoes.traducao).toBeGreaterThanOrEqual(7);
+    expect(r.blocos.traducao).toBeGreaterThanOrEqual(5);
   });
 
   it("aplicado a si mesmo, o README não acusa defasagem", () => {

@@ -1,3 +1,4 @@
+import { exigirArea } from "@/lib/areas/guarda";
 import { notFound, redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -27,5 +28,6 @@ export default async function Layout({ children }: { children: React.ReactNode }
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
   if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "comandas"))) notFound();
+  await exigirArea("financeiro");
   return children;
 }

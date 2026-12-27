@@ -8,13 +8,14 @@ import { randomId } from "@/lib/random-id";
 import type { VendaRegistrada } from "@/lib/vendas/registradas";
 
 /** As vendas registradas de um negócio, da mais recente para a mais antiga. */
-export function useVendasDoNegocio(leadId: string | null) {
+export function useVendasDoNegocio(leadId: string | null, contactId?: string) {
+  const filtro = leadId ? `lead_id=${leadId}` : contactId ? `contact_id=${contactId}` : null;
   return useQuery({
-    queryKey: ["vendas", "negocio", leadId],
-    enabled: Boolean(leadId),
+    queryKey: leadId ? ["vendas", "negocio", leadId] : ["vendas", "contato", contactId],
+    enabled: Boolean(filtro),
     staleTime: 15_000,
     queryFn: async () => {
-      const resposta = await apiClient.get<{ data: VendaRegistrada[] }>(`/api/v1/vendas?lead_id=${leadId}`);
+      const resposta = await apiClient.get<{ data: VendaRegistrada[] }>(`/api/v1/vendas?${filtro}`);
       // Resposta fora do contrato vira lista vazia, nunca um throw no meio do
       // dossiê ou do painel do Inbox.
       return Array.isArray(resposta?.data) ? resposta.data : [];
@@ -29,6 +30,9 @@ export interface NovaVenda {
   data: string;
   tags: string[];
   observacao?: string;
+  status?: "pendente" | "confirmada";
+  produto?: string;
+  recorrencia?: "mensal" | "trimestral" | "semestral" | "anual";
 }
 
 /**
@@ -80,10 +84,30 @@ export function useRegistrarVenda() {
   });
 }
 
-export function useApagarVenda() {
+export function useCancelarVenda() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => apiClient.delete(`/api/v1/vendas/${id}`),
+    mutationFn: async ({ id, motivo }: { id: string; motivo?: string }) =>
+      apiClient.delete(`/api/v1/vendas/${id}${motivo?.trim() ? `?motivo=${encodeURIComponent(motivo.trim())}` : ""}`),
+    onSuccess: () => invalidarVendas(qc),
+    onError: showApiError,
+  });
+}
+
+export function useConfirmarVenda() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => apiClient.patch(`/api/v1/vendas/${id}`, { status: "confirmada" }),
+    onSuccess: () => invalidarVendas(qc),
+    onError: showApiError,
+  });
+}
+
+export function useEditarVenda() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, campos }: { id: string; campos: Partial<Omit<NovaVenda, "recorrencia">> & { recorrencia?: VendaRegistrada["recorrencia"]; origem?: string } }) =>
+      apiClient.patch(`/api/v1/vendas/${id}`, campos),
     onSuccess: () => invalidarVendas(qc),
     onError: showApiError,
   });

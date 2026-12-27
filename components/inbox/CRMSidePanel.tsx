@@ -69,6 +69,7 @@ import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { AtalhosDoNegocio } from "@/components/kanban/AtalhosDoCard";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
 import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
+import { BotaoRegistrarVenda } from "@/components/vendas/BotaoRegistrarVenda";
 import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 
@@ -1648,6 +1649,10 @@ export function CRMSidePanel({
               summaryContactId === contactId && !erro && recusaDeOfertas === null && (
                 <BotaoMarcarSemInteresse contactId={contactId} compacto onMarcado={recarregar} />
               )}
+            {/* Venda direto da conversa, sem negócio: fica ligada ao contato. */}
+            {contactId && !negocioAtivo && !readonly && podeCriarTarefa && !contact?.is_anonymized && (
+              <BotaoRegistrarVenda contactId={contactId} testId="inbox-registrar-venda" />
+            )}
             {contactId && (
               <Button asChild size="sm" variant="ghost" className="h-11 px-2 text-xs lg:h-7">
                 <Link href={`/app/contacts/${contactId}`}>

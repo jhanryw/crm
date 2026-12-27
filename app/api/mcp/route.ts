@@ -20,6 +20,7 @@ import { createMcpServer } from "@/lib/mcp/server";
 import { ACESSO_NAO_VALIDADO_AGORA, extractBearer, McpAuthError, validateBearerToken } from "@/lib/mcp/auth";
 import { enderecosOAuth } from "@/lib/mcp/oauth/config";
 import { desafioBearer } from "@/lib/mcp/oauth/metadados";
+import { areasBloqueadas } from "@/lib/areas/servidor";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -114,6 +115,7 @@ async function handle(req: NextRequest): Promise<Response> {
     await modulosLigados(admin),
     await capacidadesDaOrganizacao(admin, auth.organizationId),
     idempotencyKey ?? undefined,
+    await areasBloqueadas(admin, auth.organizationId),
   );
 
   try {

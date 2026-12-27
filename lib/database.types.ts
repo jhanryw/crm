@@ -14857,6 +14857,16 @@ export type Database = {
       };
       vendas_registradas: {
         Row: {
+          campanha: string | null;
+          cancelada_em: string | null;
+          cancelada_por: string | null;
+          motivo_cancelamento: string | null;
+          origem: string | null;
+          produto: string | null;
+          recorrencia: string | null;
+          status: string;
+          updated_by: string | null;
+          vendedor_user_id: string | null;
           contact_id: string | null;
           created_at: string;
           created_by: string | null;
@@ -14872,6 +14882,16 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          campanha?: string | null;
+          cancelada_em?: string | null;
+          cancelada_por?: string | null;
+          motivo_cancelamento?: string | null;
+          origem?: string | null;
+          produto?: string | null;
+          recorrencia?: string | null;
+          status?: string;
+          updated_by?: string | null;
+          vendedor_user_id?: string | null;
           contact_id?: string | null;
           created_at?: string;
           created_by?: string | null;
@@ -14886,6 +14906,16 @@ export type Database = {
           valor_cents: number;
         };
         Update: {
+          campanha?: string | null;
+          cancelada_em?: string | null;
+          cancelada_por?: string | null;
+          motivo_cancelamento?: string | null;
+          origem?: string | null;
+          produto?: string | null;
+          recorrencia?: string | null;
+          status?: string;
+          updated_by?: string | null;
+          vendedor_user_id?: string | null;
           contact_id?: string | null;
           created_at?: string;
           created_by?: string | null;
@@ -14922,6 +14952,25 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      vendas_registradas_historico: {
+        Row: {
+          acao: string;
+          actor_user_id: string | null;
+          created_at: string;
+          currency: string;
+          data: string;
+          id: number;
+          organization_id: string;
+          status: string;
+          valor_cents: number;
+          venda_id: string;
+          vendedor_user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: { [_ in never]: never };
+        Update: { [_ in never]: never };
+        Relationships: [];
       };
       voice_calls: {
         Row: {
@@ -16062,6 +16111,10 @@ export type Database = {
       };
     };
     Functions: {
+      fn_qarvon_indicadores: {
+        Args: { p_ate: string; p_de: string; p_from: string; p_org: string; p_to: string; p_vendedor: string | null };
+        Returns: Json;
+      };
       fn_importacao_desfazer: {
         Args: { p_apagar: boolean; p_ator: string | null; p_lote: string; p_org: string };
         Returns: Json;

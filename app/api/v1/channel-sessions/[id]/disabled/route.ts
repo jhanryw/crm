@@ -73,6 +73,10 @@ export async function PATCH(req: NextRequest, { params }: Context): Promise<Resp
   const { data, error } = await createAdminClient().rpc("fn_definir_canal_desativado", {
     p_org: auth.org.orgId, p_canal: id, p_desativado: parsed.data.disabled,
   });
+  // Conexão bloqueada pelo superadministrador: quem recusa religar é o banco (migration 9901).
+  if (error?.message?.includes("conexao_bloqueada_pela_plataforma")) {
+    return fail("conexao_bloqueada_pela_plataforma", "Esta conexão foi bloqueada pelo administrador da plataforma.", 403, { requestId });
+  }
   if (error) return fail("internal_error", "Não foi possível salvar o estado do canal. Verifique se o banco está atualizado.", 500, { requestId });
   if (data !== 1) return fail("not_found", "Canal não encontrado.", 404, { requestId });
   void audit({

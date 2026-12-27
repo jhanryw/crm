@@ -108,7 +108,7 @@ que passou por uma bateria que o esperava reprovar. Lei em
 substitui a prova pela tela.
 
 ### Spec e2e nova
-Entra em `SPECS_PARTE_N` do `.github/workflows/e2e.yml`, ou em `FORA_DO_CI` **com o motivo escrito**
+Entra em `SPECS_PARTE_N` do `.github/workflows-arquivados/e2e.yml`, ou em `FORA_DO_CI` **com o motivo escrito**
 (`grep -ciE "waha|resend|nuvemshop|redis" <spec>` diz se ela depende de serviço que o CI não tem).
 
 ### Identidade dos commits

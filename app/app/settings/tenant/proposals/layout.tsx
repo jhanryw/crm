@@ -1,3 +1,4 @@
+import { exigirArea } from "@/lib/areas/guarda";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -26,5 +27,6 @@ export default async function Layout({ children }: { children: ReactNode }) {
   // resolveu a mesma organização, e esta chamada não paga outra leitura.
   const activeOrg = await resolveActiveOrg(await requireAuth());
   if (!(await moduloLigado(createAdminClient(), "propostas", activeOrg?.orgId))) notFound();
+  await exigirArea("propostas");
   return <>{children}</>;
 }

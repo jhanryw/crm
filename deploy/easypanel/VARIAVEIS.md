@@ -48,7 +48,15 @@ Não bloqueiam a subida, mas o básico não funciona direito sem elas:
 
 Configuradas fora do CRM, no Supabase: `DISABLE_SIGNUP`, `SITE_URL`, `ADDITIONAL_REDIRECT_URLS`,
 `GOTRUE_MAILER_TEMPLATES_CONFIRMATION`, `GOTRUE_MAILER_TEMPLATES_RECOVERY`.
-Só para os comandos SQL: `SUPABASE_DB_ADMIN_URL`.
+O `install.sh` não usa URL de conexão: lê a senha do próprio contêiner do banco.
+
+**Obrigatória para o compose** (ele recusa subir sem ela): `SUPABASE_DOCKER_NETWORK`.
+Só no modo GHCR: `QCRM_IMAGE_TAG` (obrigatória) e `GHCR_OWNER` (padrão `jhanryw`).
+`SCHEDULER_ESPERAR_BANCO=true` já vem definida no compose.
+
+Build × runtime: nenhuma variável do `.env` é passada como build-arg. As `NEXT_PUBLIC_*` do build
+são valores fictícios; os reais entram quando o contêiner sobe, e `.env*` fica fora da imagem
+(`.dockerignore`).
 
 ## D. Opcionais (têm padrão)
 

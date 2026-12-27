@@ -10,7 +10,8 @@
 
 export const NUVEMSHOP_AUTH_BASE = "https://www.tiendanube.com";
 export const NUVEMSHOP_API_BASE = "https://api.tiendanube.com/v1";
-export const APP_USER_AGENT = "DeskcommCRM (rafael@maudibrasil.com.br)";
+// A Nuvemshop pede um contato aqui: defina NUVEMSHOP_USER_AGENT ao registrar o app.
+export const APP_USER_AGENT = process.env.NUVEMSHOP_USER_AGENT || "Qarvon CRM";
 
 export interface NuvemshopConfig {
   appId: string;

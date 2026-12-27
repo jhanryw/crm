@@ -281,6 +281,8 @@ describe("0529 — support_readonly não escreve na fatia 1 do #2115", () => {
   });
 
   it("channel_sessions: INSERT 0 como support_readonly; 1 como full", () => {
+    // Qarvon: cada empresa nasce com limite de 1 número (9901); aqui se mede RLS, não o plano.
+    sql(`update public.organizations set limite_conexoes_whatsapp = 5 where id = '${ORG_0529}'`);
     const linha = (id: string, nome: string) =>
       `insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted) values ('${id}', '${ORG_0529}', '${nome}', '\\x00'::bytea)`;
     expect(writeCountAs(READONLY_0529, linha("cccccccc-2115-4000-8000-0000000000f1", "sonda-readonly-2115"))).toBe(0);

@@ -19,7 +19,7 @@ describe("test:shell", () => {
     ["v1.90.0", "origin"],
     ["", "https://github.com/example/upstream.git"],
   ])("prepares both kit tags before workers start with local release %s", (local, remote) => {
-    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    const ci = readFileSync(".github/workflows-arquivados/ci.yml", "utf8");
     const kitStep = ci.indexOf("- name: Kit self-host (bash)");
     expect(kitStep).toBeGreaterThan(0);
     expect(ci.slice(0, kitStep)).toMatch(
@@ -103,7 +103,7 @@ describe("test:shell", () => {
     // Controle positivo: o script tinha 62 elos em 03/11/2026.
     expect(todos.length).toBeGreaterThan(50);
 
-    const ci = readFileSync(join(process.cwd(), ".github/workflows/ci.yml"), "utf8");
+    const ci = readFileSync(join(process.cwd(), ".github/workflows-arquivados/ci.yml"), "utf8");
     const passo = ci.match(
       /- name: Kit self-host \(bash\)\n\s+if: (.*)\n\s+env:\n\s+KIT_PESADO: (\S+)\n\s+run: (.*)\n/,
     );

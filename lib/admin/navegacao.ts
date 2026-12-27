@@ -149,6 +149,13 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
 
   // ── Canais e integrações da instalação ────────────────────────────────────
   {
+    href: "/admin/whatsapp",
+    label: "Conexões WhatsApp",
+    description: "Números de WhatsApp de cada empresa: estado, erros, limite e bloqueio",
+    group: "canais",
+    icon: ChatsCircle,
+  },
+  {
     href: "/admin/google",
     label: "Google Agenda",
     description: "App OAuth do Google: cliente e segredo para a agenda",

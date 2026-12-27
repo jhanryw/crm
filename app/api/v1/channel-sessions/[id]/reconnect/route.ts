@@ -1,3 +1,4 @@
+import { conexaoBloqueadaPelaPlataforma } from "@/lib/channels/bloqueio-da-plataforma";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * POST /api/v1/channel-sessions/[id]/reconnect — reconecta um canal caído.
@@ -167,6 +168,10 @@ export async function POST(
   // número restrito perde os dispositivos conectados — o clique de socorro é o
   // que piora o quadro. Recusa ANTES de tocar o transporte; quem confirmou na
   // tela (`confirmar_restrito: true`) segue o caminho de sempre.
+  if (await conexaoBloqueadaPelaPlataforma(createAdminClient(), activeOrg.orgId, id)) {
+    return fail("conexao_bloqueada_pela_plataforma", t("Esta conexão foi bloqueada pelo administrador da plataforma."), 403, { requestId });
+  }
+
   const restricao = restricaoQuePedeConfirmacao(session.status_reason, {
     status: session.status,
     confirmou: confirmouRestricao,
