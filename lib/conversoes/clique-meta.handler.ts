@@ -124,12 +124,14 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 
     const { data: contact, error: contactError } = await admin
       .from("contacts")
-      .select("phone_number,consent")
+      .select("phone_number,consent,is_anonymized")
       .eq("organization_id", row.organization_id)
       .eq("id", click.contact_id)
       .maybeSingle();
     if (contactError) return retry("leitura_do_contato");
     if (!contact) return await concluir("skipped", "contato_excluido", null);
+    if (contact?.is_anonymized === true)
+      return await concluir("skipped", "contato_anonimizado", null);
     if (recusouMarketing(contact.consent))
       return await concluir("skipped", "contato_recusou_marketing", null);
 

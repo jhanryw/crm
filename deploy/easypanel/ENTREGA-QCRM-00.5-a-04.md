@@ -60,29 +60,69 @@ Todas só acrescentam; vendas antigas viram `confirmada`; contatos com carimbo e
 ## Implantação (quando autorizada)
 
 1. Commit e push; GitHub → Actions → `qarvon-images` → Run workflow (`GHCR.md`).
-2. Backup, na VPS:
+2. **No Mac**, empacote e envie os arquivos do banco (troque `IP_DA_VPS`):
 
 ```bash
-docker exec qarvon_supabase-crm-db-1 pg_dumpall -U supabase_admin | gzip > /root/qarvon-antes-$(date +%F-%H%M).sql.gz
+cd /Users/jhanry/Downloads/qarvon-crm/qarvon-crm && COPYFILE_DISABLE=1 tar czf "$HOME/qarvon-db.tgz" deploy/easypanel/sql supabase/migrations
 ```
-
-3. Migrations **antes** da imagem nova, a partir de uma cópia do repositório com `psql` e acesso ao
-   banco. Sem `--aplicar` ele só lista:
 
 ```bash
-DATABASE_URL='postgresql://...' bash deploy/easypanel/sql/atualizar-qarvon.sh --aplicar
+scp "$HOME/qarvon-db.tgz" root@IP_DA_VPS:/root/
 ```
 
-4. EasyPanel: `docker-compose.easypanel-ghcr.yml`, `QCRM_IMAGE_TAG=<SHA>`, Deploy. Atualize também
-   a imagem do `scheduler` (é nela que está o cron `ads-sync`).
-5. `/api/v1/health` e o roteiro de homologação abaixo.
-6. Troca de credenciais em janela separada (`CREDENCIAIS.md`).
+```bash
+ssh root@IP_DA_VPS
+```
+
+3. **Na VPS**, extraia e faça o backup (o comando não pode mostrar erro):
+
+```bash
+rm -rf /root/qarvon-db && mkdir -p /root/qarvon-db && tar xzf /root/qarvon-db.tgz -C /root/qarvon-db
+```
+
+```bash
+set -o pipefail; docker exec qarvon_supabase-crm-db-1 pg_dumpall -U supabase_admin | gzip > /root/qarvon-antes-$(date +%F-%H%M).sql.gz && ls -lh /root/qarvon-antes-*.sql.gz
+```
+
+4. Migrations, **antes** da imagem nova. O primeiro comando só lê; confira a lista e aplique. O
+   terceiro confirma: tudo `já aplicada` e marcador em `…_9904_…`. Não instala nada no host nem
+   publica porta.
+
+```bash
+bash /root/qarvon-db/deploy/easypanel/sql/atualizar-qarvon.sh
+```
+
+```bash
+bash /root/qarvon-db/deploy/easypanel/sql/atualizar-qarvon.sh --aplicar
+```
+
+```bash
+bash /root/qarvon-db/deploy/easypanel/sql/atualizar-qarvon.sh
+```
+
+   Cada migration é uma transação: se uma falhar, ela é desfeita inteira, as anteriores ficam e o
+   marcador aponta para a última aplicada. Corrija e rode `--aplicar` de novo. Outro contêiner:
+   `--container NOME`.
+
+5. EasyPanel: `docker-compose.easypanel-ghcr.yml`, `QCRM_IMAGE_TAG=<SHA>`, Deploy. Atualize também
+   a imagem do `scheduler` (é nela que está o cron `ads-sync`) e a do `worker`. O bloqueio de envio por
+   recusa de marketing ou anonimização está no código: só vale com as imagens novas.
+6. `/api/v1/health` e o roteiro de homologação abaixo.
+7. Troca de credenciais em janela separada (`CREDENCIAIS.md`).
 
 ## Voltar atrás
 
-Volte `QCRM_IMAGE_TAG` e faça Deploy. No banco, rode só o necessário, na ordem inversa (9904 → 9900).
-Nenhum rollback apaga dado. **Atenção:** a imagem antiga não conhece o status da venda e contaria
-canceladas e pendentes como receita; `rollback-9902` mostra quantas existem antes.
+Volte `QCRM_IMAGE_TAG` e faça Deploy. No banco, reverta só o necessário, na ordem inversa
+(9904 → 9900), um número por vez:
+
+```bash
+bash /root/qarvon-db/deploy/easypanel/sql/atualizar-qarvon.sh --reverter 9904
+```
+
+Não rode os arquivos `rollback-*.sql` direto: é o script que atualiza o registro e o marcador.
+Nenhum rollback apaga dado; `--aplicar` reaplica depois. **Atenção:** a imagem antiga não conhece o
+status da venda e contaria canceladas e pendentes como receita. Antes de reverter a 9902, veja
+quantas existem (o `rollback-9902` começa com essa consulta).
 
 ## Homologação
 
@@ -112,9 +152,11 @@ canceladas e pendentes como receita; `rollback-9902` mostra quantas existem ante
   arquivo. A suíte de banco inteira não foi rodada.
 - Alterei testes herdados em quatro cercas de política (ignoram `qarvon_area`, que só restringe) e
   em `platform-admin-full` (sobe o limite de números antes de medir).
-- Recusa de marketing: nos testes herdados da página da Meta, o contato restrito passou a ser
-  `bloqueado` em vez de `recusou marketing`, que agora tem testes próprios. Os 191 arquivos ligados a
-  conversões e traduções passam (2.816 testes), com `tsc` e `eslint` limpos.
+- Recusa de marketing: nos testes herdados, o contato restrito passou a ser `bloqueado` em vez de
+  `recusou marketing` ou anonimizado, que agora têm testes próprios. Os 191 arquivos ligados a
+  conversões e traduções passam (2.816 testes na rodada final), com `tsc` e `eslint` limpos.
+- Instalador: ensaiado em PostgreSQL 18 local com um `docker` simulado (listar, falha no meio,
+  reaplicação, reversões, instalação nova). Não foi rodado com o contêiner real.
 
 ## O que não foi validado
 
@@ -133,8 +175,9 @@ canceladas e pendentes como receita; `rollback-9902` mostra quantas existem ante
 
 ## Outros limites e decisões em aberto
 
-- Contato pessoal, bloqueado ou anonimizado **sem** recusa de marketing registrada continua reportando
-  a conversão (telefone em hash quando há, e o identificador do clique), como o produto já fazia.
+- A recusa e a anonimização são conferidas **na hora do envio**, inclusive em evento que já estava
+  na fila: nada sai (nem clique, nem telefone em hash). Contato pessoal ou bloqueado sem recusa
+  continua reportando, como o produto já fazia.
 - A recusa vale para envios novos. O que já foi enviado não é desfeito.
 - Venda registrada só no contato (sem negócio) entra no painel, mas não é enviada pela CAPI.
 - Venda confirmada depois do ganho precisa de "reenviar" na tela do negócio.

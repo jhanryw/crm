@@ -1686,6 +1686,8 @@ export const DICIONARIO: Traducoes = {
 
   "Este contato recusou marketing. Nada foi enviado à plataforma de anúncios.": { es: "Este contacto rechazó el marketing. No se envió nada a la plataforma de anuncios.", en: "This contact declined marketing. Nothing was sent to the ad platform." },
 
+  "Este contato foi anonimizado. Nada foi enviado à plataforma de anúncios.": { es: "Este contacto fue anonimizado. No se envió nada a la plataforma de anuncios.", en: "This contact was anonymized. Nothing was sent to the ad platform." },
+
   // Conversões de anúncios: recebimento, diagnóstico e recuperação.
   "Autorizar nova integração do Google": { es: "Autorizar nueva integración de Google" },
   "Não foi possível reprocessar. Confira sua sessão e tente novamente.": { es: "No se pudo reprocesar. Comprueba tu sesión e inténtalo de nuevo." },

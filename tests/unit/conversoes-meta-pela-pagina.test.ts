@@ -843,7 +843,6 @@ describe("o `fbc` de quem veio pelo link da página", () => {
   });
 
   it.each([
-    ["anonimizado", { is_anonymized: true }],
     ["bloqueado", { is_blocked: true }],
     ["contato pessoal", { is_personal: true }],
   ])(
@@ -1691,7 +1690,6 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
   });
 
   it.each([
-    ["anonimizado", { is_anonymized: true }],
     ["bloqueado", { is_blocked: true }],
     ["contato pessoal", { is_personal: true }],
   ])(

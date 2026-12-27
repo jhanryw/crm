@@ -87,12 +87,13 @@ export type LeituraDeAtribuicao =
     }
   | {
       temAtribuicao: false;
-      /** Havia o que reportar, mas o titular recusou marketing: nada sai. */
-      motivo: typeof MOTIVO_RECUSOU_MARKETING;
+      /** Havia o que reportar, mas o titular recusou marketing ou foi anonimizado: nada sai. */
+      motivo: typeof MOTIVO_RECUSOU_MARKETING | typeof MOTIVO_ANONIMIZADO;
       plataforma: PlataformaDeAnuncio;
     };
 
 export const MOTIVO_RECUSOU_MARKETING = "contato_recusou_marketing";
+export const MOTIVO_ANONIMIZADO = "contato_anonimizado";
 
 /** Purchase conserva o contrato Meta, mas não atribui uma recompra Google ao primeiro toque do contato. */
 export async function lerAtribuicaoDaVenda(
@@ -204,13 +205,14 @@ export async function lerAtribuicao(
   const fbc = fbcGravado ?? fbcRemontado;
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
   const restringido = contatoRestringido(linha);
-  // Recusa REGISTRADA de marketing não envia nada, nem o clique. A conferência
+  // Anonimizado ou com recusa REGISTRADA de marketing não envia nada, nem o clique. A conferência
   // fica na saída, e não no topo, para o lead orgânico não virar linha no Histórico.
   const liberar = (atribuicao: AtribuicaoParaEnvio): LeituraDeAtribuicao =>
-    recusouMarketing(linha.consent)
+    linha.is_anonymized === true || recusouMarketing(linha.consent)
       ? {
           temAtribuicao: false,
-          motivo: MOTIVO_RECUSOU_MARKETING,
+          motivo:
+            linha.is_anonymized === true ? MOTIVO_ANONIMIZADO : MOTIVO_RECUSOU_MARKETING,
           plataforma: atribuicao.plataforma,
         }
       : { temAtribuicao: true, atribuicao };

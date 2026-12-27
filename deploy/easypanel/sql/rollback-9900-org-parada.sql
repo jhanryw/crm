@@ -1,6 +1,7 @@
+-- Rode por: bash deploy/easypanel/sql/atualizar-qarvon.sh --reverter 9900
+-- (uma transação, com o registro e o marcador). Não rode este arquivo direto.
 -- Desfaz a migration 9900 (organização parada volta a alcançar os dados direto no banco).
 -- Use só junto com a volta da imagem anterior. Não apaga dado nenhum.
-begin;
 
 do $f$
 declare r record;
@@ -62,8 +63,4 @@ drop function if exists public.fn_admin_de_org_parada(uuid);
 drop function if exists public.fn_orgs_paradas_da_sessao();
 drop function if exists public.fn_orgs_do_vinculo_da_sessao();
 
-commit;
 notify pgrst, 'reload schema';
-
--- Permite reaplicar pelo atualizar-qarvon.sh (a tabela pode não existir).
-do $r$ begin if to_regclass('public.qarvon_migracoes') is not null then delete from public.qarvon_migracoes where nome like '%\_9900\_%'; end if; end $r$;

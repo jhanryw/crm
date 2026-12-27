@@ -57,7 +57,6 @@ import {
   lerAtribuicaoDaVenda,
   haOutraContaGoogle,
   motivoDeContaDaEtapaGoogle,
-  MOTIVO_RECUSOU_MARKETING,
   type LeituraDeAtribuicao,
 } from "./leitura-da-atribuicao";
 import { lerValorDaConversa } from "./valor-da-conversa";
@@ -201,8 +200,7 @@ export async function processarConversao(
     leitura.atribuicao.plataforma !== "google_ads";
   if (!leitura.temAtribuicao || origemGoogleAlterada) {
     const motivo = leitura.temAtribuicao ? "origem_google_do_negocio_ausente" : leitura.motivo;
-    const recusa =
-      !leitura.temAtribuicao && leitura.motivo === MOTIVO_RECUSOU_MARKETING ? leitura : null;
+    const recusa = !leitura.temAtribuicao && "plataforma" in leitura ? leitura : null;
     // Etapa de uma plataforma não registra nada para quem veio da outra.
     const recusaDestaRegra =
       recusa &&

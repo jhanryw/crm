@@ -93,6 +93,19 @@ describe("contato que recusou marketing", () => {
     ]);
   });
 
+  it("anonimizado: nem o clique nem o telefone saem", async () => {
+    const leitura = await lerAtribuicao(
+      fakeAdmin({ contacts: { ...contato(anuncio, null), is_anonymized: true } }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(leitura).toEqual({
+      temAtribuicao: false,
+      motivo: "contato_anonimizado",
+      plataforma: "meta_ads",
+    });
+  });
+
   it("lead orgânico continua sem origem, sem virar linha no Histórico", async () => {
     const leitura = await lerAtribuicao(
       fakeAdmin({ contacts: contato({}, { marketing: { granted: false } }) }) as never,

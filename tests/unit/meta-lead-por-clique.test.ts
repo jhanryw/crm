@@ -47,6 +47,7 @@ function database(
   clicks: Array<ReturnType<typeof click>>,
   activations: Array<string | null> = [ACTIVATION],
   consent: unknown = null,
+  is_anonymized = false,
 ) {
   let orgReads = 0;
   const byMessage = new Map(clicks.map((c) => [c.first_message_id, c]));
@@ -94,7 +95,7 @@ function database(
             error: null,
           };
         if (table === "contacts")
-          return { data: { phone_number: "+5511999990000", consent }, error: null };
+          return { data: { phone_number: "+5511999990000", consent, is_anonymized }, error: null };
         return { data: null, error: { message: `Tabela inesperada: ${table}` } };
       },
     };
@@ -139,6 +140,14 @@ describe("LeadSubmitted por clique inbound", () => {
     expect((await conversaoDeCliqueMetaHandler.handle(event(1))).detail).toBe(
       "contato_recusou_marketing",
     );
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it("contato anonimizado não tem o clique enviado", async () => {
+    database([click(1)], [ACTIVATION], null, true);
+    const enviar = vi.fn();
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
+    expect((await conversaoDeCliqueMetaHandler.handle(event(1))).detail).toBe("contato_anonimizado");
     expect(enviar).not.toHaveBeenCalled();
   });
 

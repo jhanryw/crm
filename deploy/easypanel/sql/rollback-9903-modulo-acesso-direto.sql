@@ -1,3 +1,5 @@
+-- Rode por: bash deploy/easypanel/sql/atualizar-qarvon.sh --reverter 9903
+-- (uma transação, com o registro e o marcador). Não rode este arquivo direto.
 -- Rollback da 9903: remove as políticas restritivas. Nenhum dado muda.
 do $$
 declare r record;
@@ -9,5 +11,4 @@ begin
   end loop;
 end $$;
 drop function if exists public.fn_qarvon_orgs_sem_area(text);
-delete from public.qarvon_migracoes where nome like '%\_9903\_%';
 notify pgrst, 'reload schema';

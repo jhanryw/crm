@@ -285,8 +285,8 @@ describe("os identificadores que a etapa escolheu (#5391)", () => {
     expect(evento?.user_data).not.toHaveProperty("ln");
   });
 
-  it("contato anonimizado não leva o dado novo escolhido", async () => {
-    base({ ...comEmail, is_anonymized: true });
+  it("contato bloqueado não leva o dado novo escolhido", async () => {
+    base({ ...comEmail, is_blocked: true });
     tabelas.meta_ads_conversion_rules = regra({ identificadores: ["ph", "em"] });
     const spy = aceito();
 

@@ -455,7 +455,7 @@ describe("o endereço do contato chega ao fio pelo caminho de leitura (#5391)", 
   });
 
   it("contato restringido continua sem o endereço — só o telefone de hoje", async () => {
-    const { cliente } = adminDeContato({ ...CONTATO_COM_ENDERECO, is_anonymized: true });
+    const { cliente } = adminDeContato({ ...CONTATO_COM_ENDERECO, is_blocked: true });
 
     const leitura = await lerAtribuicao(cliente as never, ORG, ID);
     expect(leitura.temAtribuicao).toBe(true);

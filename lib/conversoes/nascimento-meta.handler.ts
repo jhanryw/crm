@@ -108,7 +108,7 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 
     const { data: contato, error: contactError } = await admin
       .from("contacts")
-      .select("phone_number,consent")
+      .select("phone_number,consent,is_anonymized")
       .eq("organization_id", row.organization_id)
       .eq("id", lead.contact_id)
       .maybeSingle();
@@ -146,6 +146,8 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       );
     };
 
+    if (contato?.is_anonymized === true)
+      return await concluir("skipped", "contato_anonimizado", null);
     if (recusouMarketing(contato?.consent))
       return await concluir("skipped", "contato_recusou_marketing", null);
 

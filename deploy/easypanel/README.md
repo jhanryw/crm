@@ -70,18 +70,20 @@ A saída esperada termina em `OK: instalação verificada.`, com cerca de 254 ta
 
 ### Atualizações futuras
 
-Faça backup e, na raiz do repositório, liste e depois aplique o que falta:
+Faça backup e, no host Docker, na raiz de uma cópia do repositório, liste e depois aplique:
 
 ```bash
-DATABASE_URL='postgresql://...' bash deploy/easypanel/sql/atualizar-qarvon.sh
+bash deploy/easypanel/sql/atualizar-qarvon.sh
 ```
 
 ```bash
-DATABASE_URL='postgresql://...' bash deploy/easypanel/sql/atualizar-qarvon.sh --aplicar
+bash deploy/easypanel/sql/atualizar-qarvon.sh --aplicar
 ```
 
-O script não reaplica o baseline: registra cada migration em `public.qarvon_migracoes` e atualiza
-`private.qarvon_instalacao.ultima_migration`. Ensaie antes numa cópia do banco. Não rode
+Ele usa `docker exec` no contêiner `qarvon_supabase-crm-db-1` (`--container NOME` para outro). Sem
+`--aplicar` a sessão é somente leitura. Não reaplica o baseline: registra cada migration em
+`public.qarvon_migracoes` e mantém `private.qarvon_instalacao.ultima_migration`. Para desfazer use
+`--reverter 9904`. Comandos de envio a partir do Mac: `ENTREGA-QCRM-00.5-a-04.md`. Não rode
 `install.sh` em banco instalado (ele recusa).
 
 ## Rede do Supabase e conexão
