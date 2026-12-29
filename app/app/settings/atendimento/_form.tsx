@@ -54,6 +54,8 @@ export interface AtendimentoConfig {
   distribuir_contato_fornecedor: boolean;
   /** Minutos de silêncio da IA após resposta pelo celular. `null` = o padrão de 60. */
   manual_reply_silence_minutes: number | null;
+  /** Modo da pausa após resposta pelo celular. `null` = não escolhido. */
+  manual_reply_pause: "manual" | "prazo" | "ate_encerrar" | null;
   /**
    * #3804 item 3 — para QUEM vai a conversa quando a IA a passa para uma pessoa.
    * `null` = desligado: a conversa fica na fila da Central, como hoje.
@@ -236,6 +238,8 @@ export function AtendimentoForm({
     });
   }
 
+  const modoDaPausa =
+    form.manual_reply_pause ?? (form.manual_reply_silence_minutes === null ? "manual" : "prazo");
   return (
     <form onSubmit={salvar} className="flex max-w-3xl flex-col gap-6" data-testid="form-atendimento">
       <Card className="space-y-4 p-4">
@@ -439,35 +443,50 @@ export function AtendimentoForm({
       <Card className="space-y-4 p-4" data-testid="silencio-apos-resposta-pelo-celular">
         <div>
           <h2 className="text-sm font-semibold">
-            {t("Quando alguém responde pelo celular, a IA espera quanto tempo?")}
+            {t("Quando alguém responde pelo celular, quando a IA volta?")}
           </h2>
           <p className="text-xs text-muted-foreground">
-            {t(
-              "Quando alguém da equipe responde o cliente direto pelo celular, fora do sistema, o agente de IA fica calado naquela conversa por este tempo. Cada nova resposta pelo celular recomeça a contagem.",
-            )}
+            {t("O agente de IA fica calado naquela conversa. Escolha quando ele pode voltar.")}
           </p>
         </div>
-        <div className="max-w-xs space-y-1">
-          <Label htmlFor="manual_reply_silence_minutes">
-            {t("Minutos de silêncio da IA depois de uma resposta pelo celular")}
-          </Label>
-          <Input
-            id="manual_reply_silence_minutes"
-            type="number"
-            min={PRAZO_MIN_MINUTOS}
-            max={PRAZO_MAX_MINUTOS}
-            value={form.manual_reply_silence_minutes ?? PRAZO_PADRAO_DO_SILENCIO_MINUTOS}
+        <div className="max-w-md space-y-1">
+          <Label htmlFor="manual_reply_pause">{t("Retorno da IA")}</Label>
+          <select
+            id="manual_reply_pause"
+            className="w-full rounded-md border bg-background p-2 text-sm"
+            value={modoDaPausa}
             disabled={isPending}
             onChange={(e) =>
-              setForm((f) => ({ ...f, manual_reply_silence_minutes: Number(e.target.value) }))
+              setForm((f) => ({
+                ...f,
+                manual_reply_pause: e.target.value as "manual" | "prazo" | "ate_encerrar",
+              }))
             }
-          />
-          <p className="text-xs text-muted-foreground">
-            {t(
-              "Entre 5 minutos e 24 horas. O padrão é 60. Quem atende o dia inteiro pelo celular costuma preferir um prazo curto, como 15, para a IA voltar a responder entre um atendimento e outro.",
-            )}
-          </p>
+          >
+            <option value="manual">{t("Só quando alguém devolver ao automático (recomendado)")}</option>
+            <option value="prazo">{t("Depois de um tempo")}</option>
+            <option value="ate_encerrar">{t("Quando a conversa for encerrada")}</option>
+          </select>
         </div>
+        {modoDaPausa === "prazo" ? (
+          <div className="max-w-xs space-y-1">
+            <Label htmlFor="manual_reply_silence_minutes">
+              {t("Minutos de silêncio da IA depois de uma resposta pelo celular")}
+            </Label>
+            <Input
+              id="manual_reply_silence_minutes"
+              type="number"
+              min={PRAZO_MIN_MINUTOS}
+              max={PRAZO_MAX_MINUTOS}
+              value={form.manual_reply_silence_minutes ?? PRAZO_PADRAO_DO_SILENCIO_MINUTOS}
+              disabled={isPending}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, manual_reply_silence_minutes: Number(e.target.value) }))
+              }
+            />
+            <p className="text-xs text-muted-foreground">{t("Entre 5 minutos e 24 horas.")}</p>
+          </div>
+        ) : null}
       </Card>
 
       <Card className="space-y-4 p-4" data-testid="conversa-fica-com-quem-atendeu">

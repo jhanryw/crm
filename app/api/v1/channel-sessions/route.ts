@@ -26,7 +26,7 @@ import { createChannelSchema } from "@/lib/schemas/channels";
 import { createClient } from "@/lib/supabase/server";
 import { getWahaClient } from "@/lib/waha/client";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
+import { lerLimiteDoPlano, traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
 
 export const dynamic = "force-dynamic";
 
@@ -197,6 +197,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     return ok(result.channel, { requestId, status: result.replay ? 200 : 201 });
   } catch (error) {
     const limite = traduzirLimiteDoPlano(error, authz.user.idioma);
+    // Dois gatilhos usam a mesma recusa: o plano de cobrança e o limite de números
+    // que o superadministrador define. Sem plano em vigor, mandar a empresa a
+    // "Plano e cobrança" é mandar para uma tela que não resolve.
+    if (limite?.details.recurso === "canais" &&
+      (await lerLimiteDoPlano(createAdminClient(), activeOrg.orgId, "canais").catch(() => null)) === null) {
+      return fail(limite.code,
+        t("Limite de números WhatsApp da empresa atingido ({n}). Para aumentar, fale com o administrador da plataforma.")
+          .replace("{n}", String(limite.details.limite)),
+        409, { requestId, details: limite.details });
+    }
     if (limite) return fail(limite.code, limite.message, 409, { requestId, details: limite.details });
     if (error instanceof ChannelConnectionError && error.code === "conexao_bloqueada_pela_plataforma")
       return fail(error.code, t("Esta conexão foi bloqueada pelo administrador da plataforma."), 403, { requestId });

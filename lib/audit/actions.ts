@@ -1767,6 +1767,8 @@ export const AUDIT_ACTIONS = [
   "ai.knowledge_source_created",
   "ai.knowledge_source_updated",
   "ai.knowledge_source_archived",
+  // Pergunta sem resposta que alguém respondeu ou dispensou (QCRM-05). Só ids.
+  "ai.knowledge_gap_resolved",
   // De volta ao acervo (PATCH `{ status: 'active' }`). Arquivar era ida sem
   // volta; a trilha guarda de onde para onde — `archived`/`is_active=false`
   // para `active`/`is_active=true` —, porque "quem tirou do arquivo" não se

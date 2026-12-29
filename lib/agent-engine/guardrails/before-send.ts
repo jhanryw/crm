@@ -2072,7 +2072,20 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       args.leadId,
       meetingPolicy?.humanCommand === true || replyPolicy !== null,
     );
-    const optedOut = args.optedOutThisTurn || stopDaFonte.stopped;
+    // Uma pessoa assumiu DURANTE o turno (respondeu pelo celular ou clicou em
+    // "Assumir"): a resposta que o modelo já tinha gerado não sai (QCRM-05). O
+    // veredito de elegibilidade é do começo do turno e não vê isto.
+    const assumiu =
+      !stopDaFonte.stopped && replyPolicy === null && meetingPolicy === null
+        ? await humanoAssumiuDesdeOTurno(
+            client,
+            args.tenantId,
+            args.leadId,
+            args.channelSessionId,
+            args.jobId,
+          )
+        : false;
+    const optedOut = args.optedOutThisTurn || stopDaFonte.stopped || assumiu;
     const pacingCfg = await loadChannelKnobs(
       client,
       args.tenantId,
@@ -2167,6 +2180,9 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       optedOut,
       ...(args.optedOutThisTurn !== true && stopDaFonte.motivo !== null
         ? { motivoDoStop: stopDaFonte.motivo }
+        : {}),
+      ...(args.optedOutThisTurn !== true && assumiu
+        ? { motivoDoStop: 'atendimento_com_humano' as const }
         : {}),
       provider,
       messagingWindow: { lastInboundAt, ...(args.isTemplate === true ? { isTemplate: true } : {}) },
@@ -2439,6 +2455,35 @@ export async function loadNotaDeVozDoCanal(
  * Postgres de verdade (`tests/invariants/contato-interno-barra-o-envio.test.ts`):
  * SQL transcrito dentro do teste mediria o teste contra ele mesmo.
  */
+export async function humanoAssumiuDesdeOTurno(
+  db: Queryable,
+  organizationId: string,
+  contactId: string,
+  channelSessionId: string,
+  jobId: string | undefined,
+): Promise<boolean> {
+  if (jobId === undefined) return false;
+  const { rows } = await db.query<{ assumiu: boolean }>(
+    `select exists (
+       select 1
+         from conversations c
+         join job_queue j on j.organization_id = c.organization_id and j.id::text = $4
+        where c.organization_id = $1 and c.contact_id = $2 and c.channel_session_id = $3
+          and (
+            (c.assignee_kind = 'user' and c.bot_silenced_until > now())
+            or exists (
+              select 1 from messages m
+               where m.organization_id = c.organization_id and m.conversation_id = c.id
+                 and m.direction = 'outbound' and m.sent_via in ('user', 'external_device')
+                 and m.created_at >= j.created_at
+            )
+          )
+     ) as assumiu`,
+    [organizationId, contactId, channelSessionId, jobId],
+  );
+  return rows[0]?.assumiu === true;
+}
+
 export async function readStopFlags(
   db: Queryable,
   organizationId: string,

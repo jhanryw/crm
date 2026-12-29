@@ -763,7 +763,11 @@ describe("fiação — só o send_message do inbound_turn arma", () => {
   it("o send_message arma só no inbound_turn — follow-up de IA e resposta de caso não", () => {
     // Os dois passam pelo MESMO send_message, sem a correção do turno mudo atrás.
     expect(trecho("send_message: tool({", "update_lead_state: tool({")).toContain(
-      "...(job?.kind === 'inbound_turn' ? { lastroComercial: await lastroComercialPara(body) } : {})",
+      "...(job?.kind === 'inbound_turn' ||",
+    );
+    // QCRM-05: o follow-up só arma quando o agente é comercial; resposta de caso segue fora.
+    expect(trecho("send_message: tool({", "update_lead_state: tool({")).toContain(
+      "(job?.kind === 'followup_turn' && agentConfig?.config?.agente_comercial === true)",
     );
   });
 

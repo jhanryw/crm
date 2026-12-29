@@ -269,6 +269,10 @@ export async function PATCH(req: NextRequest): Promise<Response> {
       .from("ai_budgets")
       .update(patch)
       .eq("organization_id", activeOrg.orgId);
+    // Gatilho da 9905: com canal aberto ao público a parada por gasto não sai.
+    if (updErr?.message.includes("ai_limit_required")) {
+      return fail("ai_limit_required", t("Há número com a IA aberta ao público. Volte-o para o modo de teste antes de desligar o limite de gasto."), 409, { requestId });
+    }
     if (updErr) {
       logger.error("ai-budget: update falhou", {
         organization_id: activeOrg.orgId,

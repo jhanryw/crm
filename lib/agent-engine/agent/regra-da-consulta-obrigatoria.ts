@@ -30,7 +30,9 @@ export const CHAVE_DA_CONSULTA_OBRIGATORIA = 'consultar_base_sempre';
  */
 export function lerConsultaObrigatoria(config: unknown): boolean {
   if (config === null || typeof config !== 'object') return false;
-  return (config as Record<string, unknown>)[CHAVE_DA_CONSULTA_OBRIGATORIA] === true;
+  const c = config as Record<string, unknown>;
+  // Agente comercial (QCRM-05) sempre consulta: preço e condição não saem de memória.
+  return c[CHAVE_DA_CONSULTA_OBRIGATORIA] === true || c.agente_comercial === true;
 }
 
 /**

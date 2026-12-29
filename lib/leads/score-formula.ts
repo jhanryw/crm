@@ -161,8 +161,9 @@ function calculaScoreNoIdioma(sinais: SinaisDoLead): ScoreCalculado {
 
   const compromissos = sinais.commitments.filter((c) => c.trim() !== "");
   const objecoes = sinais.objections.filter((o) => o.trim() !== "");
+  // Intenção e objeção moram no mesmo jsonb (QCRM-05) e não são item do BANT.
   const camposBant = Object.entries(sinais.qualification).filter(
-    ([, v]) => typeof v === "string" && v.trim() !== "",
+    ([k, v]) => !/^(intencao_|objecao$)/.test(k) && typeof v === "string" && v.trim() !== "",
   ).length;
 
   // DELTA 4 — DOIS sinais substantivos, não um. Score construído sobre um
@@ -218,6 +219,13 @@ function calculaScoreNoIdioma(sinais: SinaisDoLead): ScoreCalculado {
     fatores.push({
       pontos: nBant * POR_CAMPO_BANT,
       frase: plural(nBant, "item de qualificação", "itens de qualificação"),
+    });
+  }
+  const intencao = sinais.qualification.intencao_compra;
+  if (intencao === "alta" || intencao === "media") {
+    fatores.push({
+      pontos: intencao === "alta" ? 15 : 5,
+      frase: tr(intencao === "alta" ? "intenção de compra alta" : "intenção de compra média"),
     });
   }
   // Recência não ganha âncora: ela não é um ponto no tempo da conversa, é a

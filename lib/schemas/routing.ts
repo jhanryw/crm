@@ -89,6 +89,13 @@ export const routingConfigSchema = z.object({
    * A string nova de i18n não existe de propósito: esta fatia não tem tela (é a
    * fatia 2) nem aviso (fatia 3) — nenhum texto novo chega ao usuário.
    */
+  /**
+   * Como a IA pausa quando alguém responde pelo celular (QCRM-05).
+   * `manual` = até clicarem em "Devolver ao automático"; `prazo` = pelos minutos
+   * acima; `ate_encerrar` = até a conversa ser encerrada. `null` = não escolhido:
+   * ver `lerModoDaPausaManual`.
+   */
+  manual_reply_pause: z.enum(["manual", "prazo", "ate_encerrar"]).nullable().default(null),
   unanswered_return_minutes: z
     .number()
     .int()
@@ -312,6 +319,7 @@ export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
    * roteamento não pode LIGAR a devolução ao rodízio por omissão. Omitido
    * preserva o que já valia (o padrão é `null`, desligado).
    */
+  manual_reply_pause: z.enum(["manual", "prazo", "ate_encerrar"]).nullable().optional(),
   unanswered_return_minutes: z
     .number()
     .int()
@@ -356,6 +364,7 @@ export function mesclarSettingsDeAtendimento(
     claim_fills_empty_carteira,
     distribuir_contato_fornecedor,
     manual_reply_silence_minutes,
+    manual_reply_pause,
     unanswered_return_minutes,
     ...routingInput
   } = input;
@@ -378,6 +387,8 @@ export function mesclarSettingsDeAtendimento(
       manual_reply_silence_minutes !== undefined
         ? manual_reply_silence_minutes
         : routingAtual.manual_reply_silence_minutes,
+    manual_reply_pause:
+      manual_reply_pause !== undefined ? manual_reply_pause : routingAtual.manual_reply_pause,
     unanswered_return_minutes:
       unanswered_return_minutes !== undefined
         ? unanswered_return_minutes

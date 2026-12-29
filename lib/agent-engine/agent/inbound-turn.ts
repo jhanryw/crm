@@ -235,6 +235,9 @@ import {
   type LastroComercial,
   type LinhaDoHistorico,
 } from '../guardrails/lastro-comercial';
+import { registrarIntencao, type IntencaoDeCompra } from './intencao-de-compra';
+import { registrarLacuna } from '@/lib/ai/knowledge/lacunas';
+import { adiouAResposta } from '../guardrails/assunto-sem-fonte';
 import {
   projetarContexto,
   projetarRetornoDeTool,
@@ -5032,6 +5035,7 @@ async function executarTurnoDoAgente(
       ...fontesDoLastro,
       tabela: promiseTable,
       ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}),
+      agenteComercial: agentConfig?.config?.agente_comercial === true,
       materialDaOrganizacao: [
         textoDaOrganizacao(playbook.prompt),
         renderOrgMemory(memoriaEscritaPorPessoas(orgMemory)),
@@ -5047,6 +5051,20 @@ async function executarTurnoDoAgente(
   // falhar, vale a janela: a falha fica FECHADA (o veto continua de pé).
   // ponytail: as 500 mensagens mais recentes DESTA conversa — a mesma pessoa por outro
   // número é outra conversa, e conversa mais longa veta o valor mais antigo.
+  // QCRM-05: o que o agente comercial não achou na base vira pendência, uma vez por turno.
+  let lacunaRegistrada = false;
+  const anotarLacuna = async (): Promise<void> => {
+    if (lacunaRegistrada || preview || job?.kind !== 'inbound_turn') return;
+    if (agentConfig?.config?.agente_comercial !== true) return;
+    lacunaRegistrada = true;
+    try {
+      await registrarLacuna(pool, tenantId, textoDoClienteNaUltimaMensagem(effectiveContext.messages));
+    } catch (err) {
+      runLog.warn('lacuna de conhecimento não registrada (segue)', {
+        error: err instanceof Error ? err.name : 'unknown',
+      });
+    }
+  };
   const lastroComercialPara = async (corpo: string): Promise<LastroComercial> => {
     const semConsulta = lastroDoTurno();
     if (concessoesSemLastro(corpo, semConsulta).length === 0) return semConsulta;
@@ -6077,7 +6095,24 @@ async function executarTurnoDoAgente(
             },
             // Só o `send_message` do `inbound_turn` arma: é o único corpo escrito pelo modelo
             // com a correção do turno mudo atrás. Ver `GateContext.lastroComercial`.
-            ...(job?.kind === 'inbound_turn' ? { lastroComercial: await lastroComercialPara(body) } : {}),
+            // O agente comercial (QCRM-05) arma também no follow-up: preço de memória não sai.
+            ...(job?.kind === 'inbound_turn' ||
+            (job?.kind === 'followup_turn' && agentConfig?.config?.agente_comercial === true)
+              ? {
+                  lastroComercial: await lastroComercialPara(body).then(async (lastro) => {
+                    // Barrada por falta de fonte, ou adiada pelo próprio agente: vira pendência.
+                    if (
+                      lastro.materialVerificado !== undefined &&
+                      (concessoesSemLastro(body, lastro).length > 0 ||
+                        (adiouAResposta(body) &&
+                          textoDoClienteNaUltimaMensagem(effectiveContext.messages).includes('?')))
+                    ) {
+                      await anotarLacuna();
+                    }
+                    return lastro;
+                  }),
+                }
+              : {}),
             ...(deps.knobs.disclosureMode !== undefined
               ? { disclosureMode: deps.knobs.disclosureMode }
               : {}),
@@ -7632,6 +7667,8 @@ async function executarTurnoDoAgente(
     // sugestão fica guardada para comparar com o que o modelo confirmou (divergência, no fim).
     const currentStage: LeadStage = leadState?.stage ?? 'new';
     let stageSuggestion: LeadStage | null = null;
+    /** Evidência, só no turno em que a intenção passou a ser alta. */
+    let intencaoAlta: string | null = null;
     let stageHintBlock = '';
     let jailbreakLevel: JailbreakLevel = 'none';
 
@@ -7697,11 +7734,15 @@ async function executarTurnoDoAgente(
     const vaiClassificar = classificadoresDoTurno({
       jobKind: job?.kind ?? null,
       estagioLigado: deps.knobs.stageClassifier !== undefined,
-      temQuemConfirmeOEstagio: rawTools.update_lead_state !== undefined,
+      // O agente comercial classifica mesmo sem quem confirme o estágio: a intenção sai daqui.
+      temQuemConfirmeOEstagio:
+        rawTools.update_lead_state !== undefined || agentConfig?.config?.agente_comercial === true,
       manipulacaoLigada,
       ultimaMensagemDoCliente: skillSignal,
     });
     const inicioDosClassificadores = performance.now();
+    let intencaoDoTurno: IntencaoDeCompra | null = null;
+    const comercial = agentConfig?.config?.agente_comercial === true;
     const [stageResultado, jailbreakVerdict, manipulacaoDoJev] = await Promise.all([
       deps.knobs.stageClassifier !== undefined && vaiClassificar.estagio
         ? classifyStage(
@@ -7721,6 +7762,9 @@ async function executarTurnoDoAgente(
               currentStage,
               resumo: effectivePrevious?.rolling_summary ?? null,
               ...argsAux(deps.knobs.stageClassifier.model),
+              ...(comercial && job?.kind === 'inbound_turn'
+                ? { aoAvaliarIntencao: (i: IntencaoDeCompra) => { intencaoDoTurno = i; } }
+                : {}),
             },
             { registry: deps.registry, log: runLog },
           )
@@ -7763,7 +7807,18 @@ async function executarTurnoDoAgente(
     duracaoDosClassificadoresMs = Math.round(performance.now() - inicioDosClassificadores);
 
     stageSuggestion = stageResultado;
-    if (stageSuggestion !== null) {
+    const intencao = intencaoDoTurno as IntencaoDeCompra | null;
+    if (intencao !== null && !preview && leadId) {
+      try {
+        const r = await registrarIntencao(pool, { tenantId, leadId }, intencao);
+        if (r.subiuParaAlta) intencaoAlta = intencao.evidencia;
+      } catch (err) {
+        runLog.warn('intenção de compra não gravada (segue)', {
+          error: err instanceof Error ? err.name : 'unknown',
+        });
+      }
+    }
+    if (stageSuggestion !== null && rawTools.update_lead_state !== undefined) {
       stageHintBlock = renderStageHint(stageSuggestion, currentStage);
     }
 
@@ -8008,6 +8063,13 @@ async function executarTurnoDoAgente(
     // o trecho.
     if (consultaObrigatoriaDoTurno !== null) {
       const { resultado } = consultaObrigatoriaDoTurno;
+      if (
+        resultado.ok &&
+        resultado.results.length === 0 &&
+        textoDoClienteNaUltimaMensagem(effectiveContext.messages).includes('?')
+      ) {
+        await anotarLacuna();
+      }
       if (resultado.ok && resultado.results.length > 0) {
         evidenciasComerciais.registrarConhecimento(resultado);
         pendingCitations = citationsFromHits(resultado.results);
@@ -8826,6 +8888,7 @@ async function executarTurnoDoAgente(
       stageSuggestion,
       confirmedStage: estadoDoTurno.confirmedStage,
       goldenCandidates: deps.knobs.goldenCandidates === true,
+      intencaoAlta,
     });
 
     const blocked = outcomes.find((o) => o.kind === 'blocked');

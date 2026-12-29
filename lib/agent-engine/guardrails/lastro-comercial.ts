@@ -20,6 +20,7 @@ import { MOEDAS_SERVIDAS, formatCents, parseReaisToCents } from '@/lib/money';
 import type { LeadContext } from '@/lib/agent-engine/edge/crm/get-lead-context';
 import { extractPromises, normalizarParaLeitura } from './promise/engine';
 import type { PromiseTable } from './promise/table';
+import { assuntosSemFonte, rotuloDoAssunto } from './assunto-sem-fonte';
 
 /**
  * Termos de concessão, sobre o texto sem acento e minúsculo: `termo:<nome>`, com o rótulo
@@ -201,6 +202,11 @@ export interface LastroComercial {
   teto: { pct?: number; installments?: number };
   /** `organizations.currency`: a candidata é lida com as mesmas moedas que o lastro. */
   moedaDaOrg?: string;
+  /**
+   * Agente comercial: a fonte verificada do turno. Presente, TODO valor afirmado e
+   * todo assunto comercial precisam estar nela, não só o que o cliente trouxe.
+   */
+  materialVerificado?: readonly string[];
 }
 
 /** O MENOR instante por átomo. `NaN` (data ilegível) contamina e falha FECHADO dos dois lados. */
@@ -233,6 +239,7 @@ export function lastroDoContexto(a: {
   historico?: readonly LinhaDoHistorico[];
   /** `organizations.currency`. Ausente = só as moedas de sinal inconfundível (R$, €). */
   moedaDaOrg?: string;
+  agenteComercial?: boolean;
 }): LastroComercial {
   const ler = (texto: string, daEmpresa = false): Set<string> => valores(texto, daEmpresa, a.moedaDaOrg);
   const linhas = [
@@ -291,6 +298,7 @@ export function lastroDoContexto(a: {
     daOrganizacao,
     enviadoEm,
     doClienteDesde: doCliente,
+    ...(a.agenteComercial === true ? { materialVerificado: a.materialDaOrganizacao } : {}),
     ...(a.moedaDaOrg !== undefined ? { moedaDaOrg: a.moedaDaOrg } : {}),
     teto: {
       ...(a.tabela?.maxDiscountPercent !== undefined ? { pct: a.tabela.maxDiscountPercent } : {}),
@@ -301,6 +309,8 @@ export function lastroDoContexto(a: {
 
 // O teto da tabela é de desconto: percentual de reembolso, estorno, cashback, juros ou multa
 // na mesma frase não se apoia nele.
+const CONFIRMA_PRECO =
+  /\b(?:custa|sai (?:por|a)|fica (?:em|por)|o (?:valor|preco) (?:e|fica)|isso mesmo|esta correto)\b|^\s*(?:sim|isso)\b/;
 const FRASE_DE_DESCONTO = /\bdesconto|\babatimento|\boff\b/;
 const FORA_DO_DESCONTO = /\breembols|\bestorn|\bcashback|\bjuros|\bmulta|\btaxa/;
 
@@ -336,11 +346,29 @@ export function concessoesSemLastro(candidata: string, lastro: LastroComercial):
     const deDesconto = FRASE_DE_DESCONTO.test(f) && !FORA_DO_DESCONTO.test(f);
     for (const v of valores(frase, false, lastro.moedaDaOrg)) if (semLastro(v, lastro, deDesconto)) achados.add(v);
   }
+  if (lastro.materialVerificado !== undefined) {
+    // Valor que ninguém da empresa escreveu. O que o cliente trouxe fica com a régua
+    // acima (repetir o orçamento dele não é afirmar condição).
+    for (const v of valores(candidata, false, lastro.moedaDaOrg)) {
+      const [tipo, n] = v.split(':');
+      if (tipo === 'termo' || lastro.daOrganizacao.has(v) || lastro.doClienteDesde.has(v)) continue;
+      const teto = tipo === 'installments' ? lastro.teto.installments : tipo === 'pct' ? lastro.teto.pct : undefined;
+      if (teto === undefined || Number(n) > teto) achados.add(v);
+    }
+    // Confirmar o preço que o CLIENTE trouxe ("sim, custa R$ 90") é afirmar condição.
+    for (const frase of frases(candidata)) {
+      if (frase.trim().endsWith('?') || !CONFIRMA_PRECO.test(semAcento(frase))) continue;
+      for (const v of valores(frase, false, lastro.moedaDaOrg))
+        if (v.startsWith('price:') && !lastro.daOrganizacao.has(v)) achados.add(v);
+    }
+    for (const a of assuntosSemFonte(candidata, lastro.materialVerificado)) achados.add(a);
+  }
   return [...achados];
 }
 
 function rotulo(atomo: string): string {
   const [tipo, a, b] = atomo.split(':');
+  if (tipo === 'assunto') return rotuloDoAssunto(a ?? '');
   if (tipo === 'termo') return TERMOS.find(([nome]) => nome === a)?.[1] ?? a ?? '';
   if (tipo === 'price') return formatCents(Number(b), a ?? 'BRL');
   if (tipo === 'installments') return `${a ?? ''}x`;
@@ -356,6 +384,12 @@ export function renderVetoDeConcessaoSemLastro(achados: readonly string[]): stri
       'com dígitos comuns (0-9).'
     );
   const lista = achados.map(rotulo).join(', ');
+  if (achados.some((a) => a.startsWith('assunto:')))
+    return (
+      `A resposta afirma algo sobre ${lista} e isso não está no material da empresa nem no que ` +
+      'foi consultado agora. Consulte a base ou a ferramenta certa; se não encontrar, diga que vai ' +
+      'confirmar com a equipe e chame uma pessoa. Não invente.'
+    );
   return (
     `A resposta afirma ${lista} como condição da empresa, mas isso só aparece no que o ` +
     'CLIENTE escreveu: em nenhuma mensagem que a empresa enviou antes, no seu material ou nas ' +

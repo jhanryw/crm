@@ -1,3 +1,4 @@
+import { liberarPausaNoEncerramento } from "@/lib/escalacao/atendimento-manual";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
@@ -519,6 +520,8 @@ export async function fecharConversaHandler(
       };
     }
 
+    await liberarPausaNoEncerramento(createAdminClient(), conv.organization_id, conversationId);
+
     const autor = autorDoAudit(ctx);
     await audit({
       action: ctx.actor.type === "user" ? "conversation.closed" : "conversation.closed_by_token",
@@ -642,6 +645,7 @@ export async function fecharConversaHandler(
     );
   }
   const fechada = data as unknown as Conversation;
+  await liberarPausaNoEncerramento(createAdminClient(), conv.organization_id, conversationId);
 
   const autor = autorDoAudit(ctx);
   await audit({

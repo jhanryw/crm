@@ -168,6 +168,21 @@ export async function PATCH(req: NextRequest, { params }: Context): Promise<Resp
       }
     }
   }
+  // Abrir ao público exige a parada por gasto JÁ valendo (QCRM-05). Sem ela a
+  // IA responde qualquer pessoa sem teto. O modo de teste não exige.
+  if (mode === "open") {
+    const { data: orcamento, error: erroDoOrcamento } = await createAdminClient().from("ai_budgets")
+      .select("monthly_limit_cents, enforcement_mode, enforcement_effective_at")
+      .eq("organization_id", auth.org.orgId).maybeSingle();
+    if (erroDoOrcamento) return fail("internal_error", "Não foi possível conferir o limite de gasto da IA.", 500, { requestId });
+    const valendo = orcamento?.enforcement_mode === "bloquear"
+      && Number(orcamento.monthly_limit_cents) > 0
+      && orcamento.enforcement_effective_at !== null
+      && new Date(orcamento.enforcement_effective_at).getTime() <= Date.now();
+    if (!valendo) {
+      return fail("ai_limit_required", "Antes de liberar ao público, ative a parada por limite de gasto em Uso e orçamento.", 409, { requestId });
+    }
+  }
   // RPC atômica: não sobrescreve as demais configurações de metadata. A lista
   // social só vai quando a tela a mandou — ausente, a sobrecarga de 4
   // argumentos deixa a lista gravada como está.

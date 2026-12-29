@@ -48,7 +48,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 
 import { dispatchWahaEvent, type WahaEnvelope, type WahaPayload } from "@/lib/waha/ingest";
-import { PRAZO_DO_SILENCIO_MS } from "@/lib/escalacao/atendimento-manual";
 
 interface Linha {
   id: string;
@@ -263,10 +262,8 @@ describe("eco do próprio envio — a IA não se cala por ter falado", () => {
     // separadas, um conserto que voltasse a gravar 'infinity' aqui deixaria este
     // caso verde, e a decisão do dono do produto ("sim, mas com prazo") morreria
     // sem nenhum vermelho.
-    expect(conversa.bot_silenced_until, "voltou a calar a IA para sempre").not.toBe("infinity");
-    const ate = new Date(String(conversa.bot_silenced_until)).getTime();
-    expect(Number.isFinite(ate), "bot_silenced_until tem de ser um instante real").toBe(true);
-    expect(ate).toBeLessThanOrEqual(Date.now() + PRAZO_DO_SILENCIO_MS);
+    // QCRM-05: sem ajuste da empresa, a pausa vale até alguém reativar.
+    expect(conversa.bot_silenced_until).toBe("infinity");
   });
 
   it("CONTROLE 2: sem envio em voo, qualquer mensagem do celular silencia", async () => {

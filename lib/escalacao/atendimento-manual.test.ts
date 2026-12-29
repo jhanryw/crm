@@ -47,6 +47,8 @@ const CONV = "22222222-2222-4222-8222-222222222222";
  * quando sozinha. Todo caso daqui passa `agora` explicitamente e faz contas
  * contra ESSE instante — nenhuma asserção depende de `Date.now()`.
  */
+// Desde a QCRM-05 o padrão é pausa manual; os casos de prazo o configuram.
+const COM_PRAZO = { routing: { manual_reply_silence_minutes: 60 } };
 const T0 = new Date("2026-09-03T14:00:00.000Z");
 
 /**
@@ -70,7 +72,7 @@ function adminStub(
       Promise.resolve(
         falhas.leitura
           ? { data: null, error: { message: falhas.leitura } }
-          : { data: { bot_silenced_until: silencedUntil }, error: null },
+          : { data: { bot_silenced_until: silencedUntil, settings: COM_PRAZO }, error: null },
       ),
     // #5925: a pausa passou a levar um filtro `or` — o UPDATE só toca a linha se
     // o silêncio ATUAL ainda não for maior. Aqui o dublê registra o patch; quem
@@ -398,10 +400,10 @@ describe("pausarIaPorAtendimentoManual — o prazo é o da EMPRESA (#2005)", () 
     expect(iaCaladaEm(ate, new Date(T0.getTime() + 16 * 60 * 1000))).toBe(false);
   });
 
-  it("empresa sem ajuste fica com o padrão de 60 min", async () => {
+  it("empresa sem ajuste fica pausada até reativarem (padrão da QCRM-05)", async () => {
     const { admin, updates } = adminComAjuste({ settings: { routing: { mode: "manual" } } });
     await pausarIaPorAtendimentoManual(admin, { organizationId: ORG, conversationId: CONV, agora: T0 });
-    expect(silenciadaAte(updates[0]!).getTime()).toBe(T0.getTime() + PRAZO_DO_SILENCIO_MS);
+    expect(updates[0]!.bot_silenced_until).toBe("infinity");
   });
 
   it("leitura do ajuste com ERRO não impede a pausa — vale o padrão", async () => {
@@ -484,7 +486,7 @@ function adminComCorrida(opts: { linhasPorEscrita: number[]; existencia?: boolea
   const organizacao = {
     select: () => organizacao,
     eq: () => organizacao,
-    maybeSingle: () => Promise.resolve({ data: { settings: {} }, error: null }),
+    maybeSingle: () => Promise.resolve({ data: { settings: COM_PRAZO }, error: null }),
   };
   const admin = {
     from: vi.fn((tabela: string) => (tabela === "organizations" ? organizacao : chain)),
@@ -735,7 +737,7 @@ function adminComLinha(
   const organizacao = {
     select: () => organizacao,
     eq: () => organizacao,
-    maybeSingle: () => Promise.resolve({ data: { settings: {} }, error: null }),
+    maybeSingle: () => Promise.resolve({ data: { settings: COM_PRAZO }, error: null }),
   };
   const admin = {
     from: vi.fn((tabela: string) => (tabela === "organizations" ? organizacao : chain)),

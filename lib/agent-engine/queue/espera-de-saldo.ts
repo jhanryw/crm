@@ -82,7 +82,7 @@ function mensagens(err: unknown): string[] {
 }
 
 /** De qual provedor é a falta de saldo — `null` quando o erro é outro. */
-export function provedorSemSaldo(err: unknown): 'anthropic' | 'openai' | null {
+export function provedorSemSaldo(err: unknown): 'anthropic' | 'openai' | 'openrouter' | null {
   for (const texto of mensagens(err)) {
     for (const f of FRASES_DE_SEM_SALDO) if (f.padrao.test(texto)) return f.provedor;
   }

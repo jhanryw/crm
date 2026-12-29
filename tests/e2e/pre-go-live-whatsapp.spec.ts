@@ -38,6 +38,11 @@ test("admin configura testes, remove número, confirma abertura e volta a restri
   }).select("id").single();
   expect(error).toBeNull();
   const channelId = channel!.id;
+  // Abrir ao público exige a parada por gasto já valendo.
+  expect((await admin.from("ai_budgets").upsert({
+    organization_id: orgId, monthly_limit_cents: 5000, enforcement_mode: "bloquear",
+    enforcement_effective_at: new Date(Date.now() - 60_000).toISOString(),
+  }, { onConflict: "organization_id" })).error).toBeNull();
 
   await page.goto("/login");
   await page.locator("#email").fill(email);

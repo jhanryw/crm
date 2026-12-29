@@ -27,6 +27,8 @@ const conversas = [
   { contacts: { social_identity: "telegram:123:456", display_name: "Fora da forma", name: null } },
 ];
 const lidos: string[] = [];
+const orcamentoValendo = { monthly_limit_cents: 5000, enforcement_mode: "bloquear", enforcement_effective_at: "2020-01-01T00:00:00Z" };
+let orcamento: Record<string, unknown> | null = orcamentoValendo;
 const context = (id = canal) => ({ params: Promise.resolve({ id }) });
 const req = (body: unknown = {}) => new NextRequest("http://localhost/api/v1/channel-sessions/" + canal + "/ai-access", { method: "PATCH", body: JSON.stringify(body) });
 const reqGet = (query = "") => new NextRequest("http://localhost/api/v1/channel-sessions/" + canal + "/ai-access" + query);
@@ -36,6 +38,7 @@ beforeEach(() => {
   vi.mocked(loadAuthUser).mockResolvedValue(null);
   for (const k of Object.keys(filters)) delete filters[k];
   lidos.length = 0;
+  orcamento = orcamentoValendo;
   row.provider = CHANNEL_PROVIDER_SOCIAL;
   row.metadata.ai_test_social_identities = [testador, antigo, "lixo"];
   vi.mocked(requireRole).mockResolvedValue({ ok: true, user: { id: org }, org: { orgId: org, role: "admin" } } as Awaited<ReturnType<typeof requireRole>>);
@@ -64,7 +67,12 @@ beforeEach(() => {
     return q;
   };
   vi.mocked(createAdminClient).mockReturnValue({
-    from: (t: string) => (t === "channel_sessions" ? query : lista(t)), rpc,
+    from: (t: string) => {
+      if (t === "channel_sessions") return query;
+      if (t !== "ai_budgets") return lista(t);
+      const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: orcamento, error: null }) };
+      return q;
+    }, rpc,
   } as unknown as ReturnType<typeof createAdminClient>);
 });
 
@@ -182,6 +190,23 @@ describe("configuração de acesso da IA", () => {
       expect((await PATCH(req(body), context())).status).toBe(422);
     }
     expect(rpc).not.toHaveBeenCalled();
+  });
+  it("só abre ao público com a parada por gasto valendo; teste não exige", async () => {
+    for (const semTeto of [
+      null,
+      { ...orcamentoValendo, enforcement_mode: "avisar" },
+      { ...orcamentoValendo, monthly_limit_cents: 0 },
+      { ...orcamentoValendo, enforcement_effective_at: "2999-01-01T00:00:00Z" },
+    ]) {
+      orcamento = semTeto;
+      const response = await PATCH(req({ mode: "open", test_phone_numbers: [] }), context());
+      expect(response.status).toBe(409);
+      expect((await response.json()).error.code).toBe("ai_limit_required");
+    }
+    expect(rpc).not.toHaveBeenCalled();
+    expect((await PATCH(req({ mode: "pre_go_live", test_phone_numbers: [telefone] }), context())).status).toBe(200);
+    orcamento = orcamentoValendo;
+    expect((await PATCH(req({ mode: "open", test_phone_numbers: [] }), context())).status).toBe(200);
   });
   it("não anuncia sucesso nem audita falha de banco ou canal ausente", async () => {
     rpc.mockResolvedValueOnce({ data: 0, error: null });

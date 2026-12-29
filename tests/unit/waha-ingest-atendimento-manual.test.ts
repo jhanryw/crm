@@ -34,7 +34,6 @@ vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: 
 vi.mock("@/lib/channels/health", () => ({ sincronizarSaudeDaConexao: vi.fn(async () => {}) }));
 
 import { dispatchWahaEvent } from "@/lib/waha/ingest";
-import { PRAZO_DO_SILENCIO_MS } from "@/lib/escalacao/atendimento-manual";
 
 const ORG = "org-1";
 const SESSION = { id: "sess-1", organization_id: ORG, is_warmup_complete: true, warmup_started_at: null };
@@ -122,18 +121,14 @@ const envelopeFromMe = {
 beforeEach(() => vi.clearAllMocks());
 
 describe("R8 · resposta manual pelo celular pausa a IA", () => {
-  it("mensagem fromMe GENUÍNA → grava bot_silenced_until com PRAZO + rastro, sem tocar autorização", async () => {
+  it("mensagem fromMe GENUÍNA → grava bot_silenced_until até reativação + rastro, sem tocar autorização", async () => {
     const cap: Captura = { conversationUpdates: [], rpcs: [] };
-    const antes = Date.now();
     await dispatchWahaEvent(makeAdmin(cap, false), SESSION, envelopeFromMe, "req-1");
 
     const pausa = cap.conversationUpdates.find((u) => u.last_handoff_reason !== undefined);
     expect(pausa).toBeDefined();
-    // NÃO é 'infinity': o silêncio vence sozinho (decisão do dono do produto).
-    expect(pausa!.bot_silenced_until).not.toBe("infinity");
-    const ate = new Date(String(pausa!.bot_silenced_until)).getTime();
-    expect(ate).toBeGreaterThanOrEqual(antes + PRAZO_DO_SILENCIO_MS);
-    expect(ate).toBeLessThanOrEqual(Date.now() + PRAZO_DO_SILENCIO_MS);
+    // QCRM-05: sem ajuste da empresa, a pausa vale até alguém reativar.
+    expect(pausa!.bot_silenced_until).toBe("infinity");
     expect(pausa).toHaveProperty("last_handoff_at");
     expect(String(pausa!.last_handoff_reason)).toMatch(/manual/i);
     // NÃO toca a elegibilidade do lead.

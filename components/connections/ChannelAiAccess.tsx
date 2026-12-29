@@ -14,6 +14,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
 import { useT } from "@/hooks/i18n/useT";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import { aiAccessUpdateSchema, type AiAccessMode } from "@/lib/ai/elegibilidade/pre-go-live";
 
 interface SocialCandidate { social_identity: string; name: string | null }
@@ -137,8 +138,10 @@ function AccessForm({ channelId, initial, onClose, phoneTesting, socialTesting }
       if (socialTesting) await qc.invalidateQueries({ queryKey: ["channel-ai-access", channelId, "sociais"] });
       toast.success(t("Acesso da IA atualizado."));
       onClose();
-    } catch {
-      setError(t("Não foi possível confirmar o salvamento. Reabra este painel para conferir a configuração."));
+    } catch (e) {
+      setError(e instanceof ApiError && e.code === "ai_limit_required"
+        ? t("Antes de liberar ao público, ative a parada por limite de gasto em Uso e orçamento.")
+        : t("Não foi possível confirmar o salvamento. Reabra este painel para conferir a configuração."));
     } finally { setBusy(false); }
   }
 

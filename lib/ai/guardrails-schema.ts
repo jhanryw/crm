@@ -212,6 +212,13 @@ export const agentConfigSchema = z.object({
    */
   consultar_base_sempre: z.boolean().default(false),
   /**
+   * Agente comercial (QCRM-05): consulta a base antes de responder, barra preço,
+   * condição e disponibilidade sem fonte e registra o que não soube responder.
+   */
+  agente_comercial: z.boolean().default(false),
+  /** Intenção de compra alta passa a conversa para uma pessoa. */
+  transferir_intencao_alta: z.boolean().default(false),
+  /**
    * A frase que o CLIENTE lê quando a IA passa a conversa para uma pessoa
    * (#3725, tela desde o #3816). `null`/ausente = a frase padrão do produto,
    * curta e humana (`textoDoAviso`). Lida em runtime por
@@ -237,6 +244,8 @@ export const AGENT_CONFIG_DEFAULTS: AgentConfig = {
   agenda_na_ligacao: false,
   knowledge_mode: "busca",
   consultar_base_sempre: false,
+  agente_comercial: false,
+  transferir_intencao_alta: false,
   sentiment_threshold: DEFAULT_SENTIMENT_THRESHOLD,
 };
 
@@ -270,6 +279,8 @@ export const agentConfigPatchSchema = agentConfigSchema
     // Mesma regra da linha acima (#4358): sem `.default()`, um PATCH de outra
     // chave religaria a consulta obrigatória de quem nunca a escolheu.
     consultar_base_sempre: cfg.consultar_base_sempre.removeDefault(),
+    agente_comercial: cfg.agente_comercial.removeDefault(),
+    transferir_intencao_alta: cfg.transferir_intencao_alta.removeDefault(),
     // Sem `.default()`, senão um PATCH de outra chave reescrevia o limiar de
     // todo agente que nunca o configurou — o mesmo defeito de #1631.
     sentiment_threshold: cfg.sentiment_threshold.removeDefault(),

@@ -16,6 +16,7 @@ import {
   type PlatformAdminContext,
 } from "@/lib/auth/requirePlatformAdmin";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { lerLimiteDoPlano } from "@/lib/cobranca/limites";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWahaClient } from "@/lib/waha/client";
 
@@ -102,8 +103,21 @@ export async function GET(): Promise<Response> {
     }),
   );
 
+  // O plano de cobrança tem um teto próprio, aplicado por outro gatilho: sem mostrá-lo,
+  // aumentar o limite aqui parece não ter efeito. `null` = sem teto (ou cobrança desligada).
+  const tetosDoPlano = new Map(
+    await Promise.all(
+      (empresas.data ?? []).map(async (e) => {
+        const id = e.id as string;
+        const teto = await lerLimiteDoPlano(admin, id, "canais").catch(() => null);
+        return [id, teto] as const;
+      }),
+    ),
+  );
+
   return ok(
     (empresas.data ?? []).map((e) => ({
+      plan_limit: tetosDoPlano.get(e.id as string) ?? null,
       id: e.id as string,
       name: e.display_name as string,
       status: e.status as string,

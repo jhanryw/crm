@@ -31,6 +31,7 @@ import {
   type LeadCheckpointRow,
 } from '../abertura/checkpoint';
 import type { PublishedAgentConfig } from '../agent-config';
+import { performHumanHandoff } from '../human-handoff';
 import { promessasEmAberto } from '../declaracao';
 import type { Idioma } from '../idioma-do-turno';
 import type { LeadStage } from '../lead-state';
@@ -84,6 +85,45 @@ export interface FimDoTurno {
   stageSuggestion: LeadStage | null;
   confirmedStage: LeadStage | null;
   goldenCandidates: boolean;
+  /** Intenção de compra que passou a ser alta neste turno (a evidência). */
+  intencaoAlta?: string | null;
+}
+
+/**
+ * QCRM-05: intenção alta avisa o vendedor e, se o agente foi configurado para isso,
+ * passa a conversa (a resposta deste turno já saiu). Não marca venda.
+ */
+async function avisarIntencaoAlta(fim: FimDoTurno): Promise<void> {
+  const { pool, runLog, tenantId, leadId, conversationId, agentConfig, intencaoAlta } = fim;
+  if (!intencaoAlta || !conversationId) return;
+  try {
+    if (agentConfig?.config?.transferir_intencao_alta === true) {
+      await performHumanHandoff(pool, { tenantId, leadId, conversationId }, {
+        reason: 'intencao_de_compra_alta',
+        conversationSummary: `Cliente com intenção de compra alta. Ele disse: "${intencaoAlta}"`,
+        inboxTitle: 'Intenção de compra alta — assumir a conversa',
+        log: runLog,
+      });
+      return;
+    }
+    await insertInboxItem(
+      pool,
+      tenantId,
+      {
+        kind: 'handoff',
+        severity: 'warn',
+        title: 'Intenção de compra alta',
+        body: `O cliente disse: "${intencaoAlta}". Ainda não é venda confirmada.`,
+        refKind: 'conversation',
+        refId: conversationId,
+      },
+      'kind_e_ref',
+    );
+  } catch (err) {
+    runLog.warn('aviso de intenção de compra falhou (segue)', {
+      error: err instanceof Error ? err.name : 'unknown',
+    });
+  }
 }
 
 export async function gravarEfeitosDoFimDoTurno(fim: FimDoTurno): Promise<void> {
@@ -95,6 +135,7 @@ export async function gravarEfeitosDoFimDoTurno(fim: FimDoTurno): Promise<void> 
   const checkpointAnterior = await latestCheckpoint(pool, tenantId, leadId);
   await insertCheckpoint(pool, { tenantId, leadId, jobId: job.id, content });
 
+  await avisarIntencaoAlta(fim);
   await enfileirarOperadorDoTurno(fim);
   await registrarNaTimeline(fim, checkpointAnterior);
   await recalcularNotaDoNegocio(fim);

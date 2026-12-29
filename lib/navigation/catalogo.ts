@@ -718,6 +718,15 @@ export const NAV_CATALOG = [
     minRole: "manager",
   },
   {
+    href: "/app/ai/knowledge/gaps",
+    label: "Perguntas sem resposta",
+    description: "O que o agente não soube responder, para você aprovar a resposta.",
+    icon: "Brain",
+    group: "ia",
+    section: "Ensinar o agente",
+    minRole: "manager",
+  },
+  {
     href: "/app/ai/memory",
     label: "Memória",
     description: "O que o agente já aprendeu sobre a sua operação e reaproveita.",

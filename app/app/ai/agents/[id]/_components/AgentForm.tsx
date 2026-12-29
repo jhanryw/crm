@@ -40,6 +40,7 @@ import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 
+import { AgenteComercial } from "./AgenteComercial";
 import { ModelPicker, useModelMeta } from "./ModelPicker";
 import {
   CHAVE_DA_INSTALACAO,
@@ -918,6 +919,12 @@ export function AgentForm(props: Props) {
             />
           </div>
         </div>
+        <AgenteComercial
+          agentId={props.mode === "edit" ? props.agent.id : undefined}
+          config={props.mode === "edit" ? (props.agent.config ?? {}) : undefined}
+          onUsarModelo={(prompt) => patch({ system_prompt: prompt })}
+          disabled={disabled}
+        />
         <Textarea
           value={form.system_prompt}
           onChange={(e) => patch({ system_prompt: e.target.value })}

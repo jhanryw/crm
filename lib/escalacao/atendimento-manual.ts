@@ -152,6 +152,56 @@ export function lerPrazoDoSilencioManualMinutos(settings: unknown): number {
   return Math.floor(valor);
 }
 
+export type ModoDaPausaManual = "manual" | "prazo" | "ate_encerrar";
+
+/**
+ * O modo escolhido pela empresa. Sem escolha: quem já tinha ajustado os minutos
+ * continua no prazo; os demais ficam em `manual` (a IA só volta quando alguém
+ * devolve), que é o padrão recomendado desde a QCRM-05.
+ */
+export function lerModoDaPausaManual(settings: unknown): ModoDaPausaManual {
+  const routing = (settings as { routing?: Record<string, unknown> } | null)?.routing;
+  const modo = routing?.manual_reply_pause;
+  if (modo === "manual" || modo === "prazo" || modo === "ate_encerrar") return modo;
+  return typeof routing?.manual_reply_silence_minutes === "number" ? "prazo" : "manual";
+}
+
+/**
+ * No modo `ate_encerrar`, encerrar a conversa devolve à IA a pausa que veio da
+ * resposta pelo celular. Passagem formal e "Assumir" têm outro motivo gravado e
+ * seguem a escolha da tela de encerramento.
+ */
+export async function liberarPausaNoEncerramento(
+  admin: SupabaseClient,
+  organizationId: string,
+  conversationId: string,
+): Promise<void> {
+  try {
+    const { data, error } = await admin
+      .from("organizations")
+      .select("settings")
+      .eq("id", organizationId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (lerModoDaPausaManual((data as { settings?: unknown } | null)?.settings) !== "ate_encerrar") return;
+    const escrita = await admin
+      .from("conversations")
+      .update({ bot_silenced_until: null })
+      .eq("organization_id", organizationId)
+      .eq("id", conversationId)
+      .eq("bot_silenced_until", "infinity")
+      .eq("last_handoff_reason", MOTIVO_ATENDIMENTO_MANUAL);
+    if (escrita.error) throw new Error(escrita.error.message);
+  } catch (err) {
+    // Na dúvida a IA continua calada: é a direção segura, e há o botão "Devolver".
+    logger.warn("[atendimento-manual] pausa não liberada no encerramento", {
+      organization_id: organizationId,
+      conversation_id: conversationId,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "erro",
+    });
+  }
+}
+
 /**
  * O prazo da empresa, em ms. Falha ao ler (rede, RLS, organização sumida) é o
  * padrão: a pausa tem de acontecer de qualquer jeito, e o padrão é o
@@ -175,6 +225,7 @@ async function prazoDoSilencioDaEmpresaMs(
       return PRAZO_DO_SILENCIO_MS;
     }
     const settings = (data as { settings?: unknown } | null)?.settings;
+    if (lerModoDaPausaManual(settings) !== "prazo") return Number.POSITIVE_INFINITY;
     return lerPrazoDoSilencioManualMinutos(settings) * 60 * 1000;
   } catch (err) {
     logger.warn("[atendimento-manual] leitura do ajuste do prazo lançou — vale o padrão de 60 min", {
@@ -390,7 +441,7 @@ export async function pausarIaPorAtendimentoManualDetalhado(
     const propostoMs = input.duravel
       ? Number.POSITIVE_INFINITY
       : agora.getTime() + (await prazoDoSilencioDaEmpresaMs(admin, input.organizationId));
-    const gravado = input.duravel ? "infinity" : new Date(propostoMs).toISOString();
+    const gravado = Number.isFinite(propostoMs) ? new Date(propostoMs).toISOString() : "infinity";
 
     let leitura = await lerConversa(admin, input.organizationId, input.conversationId);
 

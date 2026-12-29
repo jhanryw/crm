@@ -21,6 +21,7 @@
  *
  * tenant_id/lead_id vêm da ROW do job (closure do run), nunca do payload (regra dura 1).
  */
+import { INSTRUCAO_DE_INTENCAO, lerIntencao, type IntencaoDeCompra } from './intencao-de-compra';
 import type pg from 'pg';
 
 import type { Logger } from '../obs/logger';
@@ -129,6 +130,17 @@ export function pedidoDoEstagio(context: LeadContext, currentStage: LeadStage, r
   } satisfies Pick<RunModelCallInput, 'reasoning' | 'messages'>;
 }
 
+function comPedidoDeIntencao<T extends { messages: { role: 'user'; content: string }[] }>(
+  pedido: T,
+  ligado: boolean,
+): T {
+  if (!ligado) return pedido;
+  return {
+    ...pedido,
+    messages: pedido.messages.map((m) => ({ ...m, content: `${m.content}\n${INSTRUCAO_DE_INTENCAO}` })),
+  };
+}
+
 /** Um estágio como palavra solta, com a negação (`not`/`não`/`nao`) que vier logo antes. */
 const ESTAGIO_NO_TEXTO = new RegExp(`(?:\\b(not|não|nao)\\s+)?\\b(${LEAD_STAGES.join('|')})\\b`, 'g');
 
@@ -191,6 +203,8 @@ export async function classifyStage(
     resumo?: string | null;
     model?: string;
     llmOverride?: LlmResolveOverride;
+    /** Agente comercial: a mesma chamada também avalia a intenção de compra (QCRM-05). */
+    aoAvaliarIntencao?: (intencao: IntencaoDeCompra) => void;
   },
   deps: { registry?: ProviderRegistry; log: Logger },
 ): Promise<LeadStage | null> {
@@ -210,7 +224,10 @@ export async function classifyStage(
         purpose: 'stage_classifier',
         ...(args.model !== undefined ? { model: args.model } : {}),
         ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
-        ...pedidoDoEstagio(args.context, args.currentStage, args.resumo ?? null),
+        ...comPedidoDeIntencao(
+          pedidoDoEstagio(args.context, args.currentStage, args.resumo ?? null),
+          args.aoAvaliarIntencao !== undefined,
+        ),
       },
       { registry: deps.registry, log: deps.log },
     );
@@ -224,7 +241,13 @@ export async function classifyStage(
     });
     return null;
   }
-  const suggestion = parseStageSuggestion(call.result.text);
+  // O estágio vem na primeira linha; o JSON da intenção não entra na leitura dele.
+  const suggestion = parseStageSuggestion(call.result.text.split('{')[0] ?? '');
+  if (args.aoAvaliarIntencao !== undefined) {
+    const falas = args.context.messages.filter((m) => m.direction === 'inbound').map((m) => m.body);
+    const intencao = lerIntencao(call.result.text, falas);
+    if (intencao !== null) args.aoAvaliarIntencao(intencao);
+  }
   if (suggestion === null) {
     // aux batch sem estágio reconhecível NÃO é incidente do turno: sem PII, só o aviso.
     deps.log.warn(

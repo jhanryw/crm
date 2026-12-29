@@ -24,6 +24,7 @@ interface Empresa {
   name: string;
   status: string;
   limit: number;
+  plan_limit: number | null;
   sessions: Sessao[];
 }
 
@@ -33,7 +34,8 @@ export function WhatsappAdminClient() {
   const t = useT();
   const [empresas, setEmpresas] = useState<Empresa[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [soComConexao, setSoComConexao] = useState(true);
+  const [soComConexao, setSoComConexao] = useState(false);
+  const [salvo, setSalvo] = useState<{ id: string; ok: boolean; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -59,6 +61,14 @@ export function WhatsappAdminClient() {
       const corpo = await res.json().catch(() => null);
       await carregar();
       if (!res.ok) setErro(corpo?.error?.message ?? t("Erro"));
+      // Resposta ao lado do botão: o aviso do topo fica fora da tela numa lista longa.
+      if (pedido.action === "set_limit") {
+        setSalvo({
+          id: String(pedido.organization_id),
+          ok: res.ok,
+          texto: res.ok ? t("Limite salvo") : (corpo?.error?.message ?? t("Erro")),
+        });
+      }
     } finally {
       setOcupado(false);
     }
@@ -124,6 +134,20 @@ export function WhatsappAdminClient() {
               <Button type="submit" size="sm" variant="outline" disabled={ocupado}>{t("Salvar")}</Button>
             </form>
           </div>
+
+          {salvo?.id === empresa.id && (
+            <p role="status" className={`mt-2 text-sm ${salvo.ok ? "text-muted-foreground" : "text-destructive"}`}>
+              {salvo.texto}
+            </p>
+          )}
+          {empresa.plan_limit !== null && empresa.plan_limit < empresa.limit && (
+            <p className="mt-2 text-sm text-destructive">
+              {t("O plano de cobrança desta empresa permite menos números que este limite. Vale o menor: {n}.").replace(
+                "{n}",
+                String(empresa.plan_limit),
+              )}
+            </p>
+          )}
 
           {empresa.sessions.map((s) => (
             <div key={s.id} className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
